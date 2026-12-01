@@ -1,7 +1,7 @@
 # Cifrado en reposo (P0): qué hay, cómo se usa y cómo se recupera
 
 > **ACTUALIZACIÓN 2026-11-06 (volumen v2).** El volumen ya NO es un archivo con loop: es **LUKS2 directo sobre la
-> partición `/dev/vda2`** (PARTUUID `77c31911-5f42-4702-a3ec-c85adc9a8b1e`, 12 GiB, ext4), sin loop ni swap sobre loop.
+> partición `/dev/vda2`** (identificada por su PARTUUID, que se guarda en `PV_IMG` de `/etc/purgito-vault.conf`; 12 GiB, ext4), sin loop ni swap sobre loop.
 > Motivo: tres congelamientos de la VM el 06-11 con la pila loop→dm-crypt sobre `vda1` (causa raíz NO demostrada;
 > pista: ranuras añadidas con `luksAddKey` usan Argon2id ≈1 GiB de memoria por defecto en una VM de 2 GB: pasar
 > SIEMPRE `--pbkdf-memory 131072 --iter-time 2000`). El dispositivo se fija en `/etc/purgito-vault.conf` (`PV_IMG=`).
