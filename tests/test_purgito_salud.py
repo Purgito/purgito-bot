@@ -20,7 +20,9 @@ def salud(tmp_path, monkeypatch):
     mod = importlib.util.module_from_spec(_SPEC)
     _SPEC.loader.exec_module(mod)
     sent = []
-    monkeypatch.setattr(mod, "send", lambda probs, **kw: sent.append((dict(probs), kw)) or True)
+    monkeypatch.setattr(
+        mod, "send", lambda probs, **kw: sent.append((dict(probs), kw)) or True
+    )
     mod.sent = sent
     mod.tmp = tmp_path
     return mod

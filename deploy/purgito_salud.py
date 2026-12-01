@@ -229,7 +229,9 @@ def send(
         "severity": "critical",
         "service": "purgito",
         "message": msg[:1000],
-        "reason": "vault_locked" if "boveda" in problems else ("tang_unreachable" if "tang" in problems else "health_check_failed"),
+        "reason": "vault_locked"
+        if "boveda" in problems
+        else ("tang_unreachable" if "tang" in problems else "health_check_failed"),
         "metadata": {
             "source": "purgito-salud",
             "problems": sorted(problems)[:20],
