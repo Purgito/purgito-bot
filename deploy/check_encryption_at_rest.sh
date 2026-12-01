@@ -23,6 +23,7 @@ set -uo pipefail
 BOT_DIR="${BOT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 PGDATA="${PGDATA:-$(sudo -n -u postgres psql -Atc 'show data_directory' 2>/dev/null || echo /var/lib/postgresql)}"
 CONF="${PV_CONF:-/etc/purgito-vault.conf}"
+# shellcheck source=/dev/null  # configuración del operador en tiempo de ejecución
 [ -f "$CONF" ] && [ "$(stat -c %U "$CONF")" = root ] && [ -z "$(find "$CONF" -perm /022 2>/dev/null)" ] && . "$CONF"
 VAULT_IMG="${PV_IMG:-/var/lib/purgito-vault/vault.img}"
 KEYFILE="${PV_KEYFILE:-/root/.purgito-vault-interim.key}"

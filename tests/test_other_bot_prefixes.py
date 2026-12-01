@@ -8,6 +8,7 @@ parcheados con monkeypatch, discord.Message simulado con un fake mínimo.
 """
 
 import asyncio
+from datetime import datetime, timezone
 import itertools
 from types import SimpleNamespace
 
@@ -26,6 +27,9 @@ class FakeMessage:
         # IDs únicas de verdad: on_message deduplica por message.id (ver
         # _recent_message_ids en cogs/chat.py).
         self.id = next(_next_message_id)
+        # discord.Message.created_at es siempre un datetime con zona UTC; el aprendizaje
+        # lo compara contra la retención (cogs/chat.py:_save_message_to_corpus).
+        self.created_at = datetime.now(timezone.utc)
         self.author = SimpleNamespace(bot=False, id=5, display_name="user", roles=[])
         self.guild = SimpleNamespace(id=guild_id)
         self.channel_sent: list[str] = []

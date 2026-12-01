@@ -9,6 +9,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import re
 import pathlib
 import shutil
 import subprocess
@@ -39,6 +40,14 @@ FMT = "%Y-%m-%d %H:%M:%S"
 needs_age = pytest.mark.skipif(
     not (shutil.which("age") and shutil.which("age-keygen")), reason="falta age"
 )
+
+
+def _lleva_id(salida: str, ident: int) -> bool:
+    """¿La salida imprime el id de una persona? Se quitan antes las marcas de fecha y hora
+    (que dependen del reloj de ejecución y pueden contener esas cifras) y se busca el id
+    como número completo, no como parte de otro."""
+    sin_fechas = re.sub(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}\S*", "", salida)
+    return re.search(rf"(?<![\w-]){ident}(?![\w-])", sin_fechas) is not None
 
 
 @pytest.fixture
@@ -411,7 +420,7 @@ def test_dry_run_con_registro_no_guarda_nada(conn, tmp_path, capsys):
     assert _rows(conn, "SELECT count(*) FROM deleted_user_tombstones")[0][0] == 0
     assert _rows(conn, "SELECT count(*) FROM user_corpus WHERE author_id=10")[0][0] == 4
     out = capsys.readouterr().out
-    assert "dry-run" in out and "10" not in out.replace("100", "")
+    assert "dry-run" in out and not _lleva_id(out, 10)
 
 
 def test_main_con_registro_invalido_falla_sin_tocar_la_base(conn, tmp_path, capsys):
@@ -453,7 +462,7 @@ def test_dry_run_no_escribe_ni_sube_nada(conn, tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "b").exists()
     out = capsys.readouterr().out
     assert "1 lápida(s) de usuario" in out
-    assert "10" not in out.replace("1 lápida", "")
+    assert not _lleva_id(out, 10)
 
 
 @needs_age

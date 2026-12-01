@@ -13,6 +13,7 @@ Cubre:
 """
 
 import asyncio
+from datetime import datetime, timezone
 import itertools
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -33,6 +34,9 @@ _msg_seq = itertools.count(100)
 class FakeMessage:
     def __init__(self, mention=True, guild_id=1, channel_id=10, content="hola"):
         self.id = next(_msg_seq)
+        # discord.Message.created_at es siempre un datetime con zona UTC; el aprendizaje
+        # lo compara contra la retención (cogs/chat.py:_save_message_to_corpus).
+        self.created_at = datetime.now(timezone.utc)
         self.author = SimpleNamespace(
             bot=False,
             id=5,

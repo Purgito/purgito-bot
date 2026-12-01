@@ -592,16 +592,26 @@ async def delete_message_from_corpus(
     }
 
 
-async def _remove_gif_senders(where: str, params: tuple) -> dict:
+# Sentencias completas y literales (sin interpolar nada): el filtro es una de estas dos.
+_SQL_GIF_SENDERS_BY_MESSAGE = (
+    "SELECT DISTINCT gif_id FROM gif_senders WHERE guild_id=? AND message_id=?",
+    "DELETE FROM gif_senders WHERE guild_id=? AND message_id=?",
+)
+_SQL_GIF_SENDERS_BY_CHANNEL = (
+    "SELECT DISTINCT gif_id FROM gif_senders WHERE guild_id=? AND channel_id=?",
+    "DELETE FROM gif_senders WHERE guild_id=? AND channel_id=?",
+)
+
+
+async def _remove_gif_senders(sql: tuple[str, str], params: tuple) -> dict:
+    select_sql, delete_sql = sql
     db = await get_db()
-    async with db.execute(
-        f"SELECT DISTINCT gif_id FROM gif_senders WHERE {where}", params
-    ) as cursor:
+    async with db.execute(select_sql, params) as cursor:
         gif_ids = [r[0] for r in await cursor.fetchall()]
     if not gif_ids:
         return {"senders": 0, "gifs_deleted": 0}
     async with _db_lock:
-        cur = await db.execute(f"DELETE FROM gif_senders WHERE {where}", params)
+        cur = await db.execute(delete_sql, params)
         senders = max(cur.rowcount, 0)
         await db.commit()
     return {
@@ -617,14 +627,14 @@ async def remove_gif_traces_of_message(guild_id: int, message_id: int) -> dict:
     remitentes que nunca los tuvo (lo añadió un administrador) no se toca: solo se evalúan los GIF a los
     que este mensaje estaba ligado. Llamar fuera de _db_lock."""
     return await _remove_gif_senders(
-        "guild_id=? AND message_id=?", (guild_id, message_id)
+        _SQL_GIF_SENDERS_BY_MESSAGE, (guild_id, message_id)
     )
 
 
 async def remove_gif_traces_of_channel(guild_id: int, channel_id: int) -> dict:
     """Igual que remove_gif_traces_of_message pero para todo un canal (eliminado, o que pasó a ser NSFW)."""
     return await _remove_gif_senders(
-        "guild_id=? AND channel_id=?", (guild_id, channel_id)
+        _SQL_GIF_SENDERS_BY_CHANNEL, (guild_id, channel_id)
     )
 
 
