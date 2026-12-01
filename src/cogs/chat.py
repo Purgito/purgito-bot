@@ -754,8 +754,11 @@ class Chat(commands.Cog):
         "duplicate" (ya estaba en el corpus, UNIQUE(guild_id, message_id))."""
         if await is_user_excluded_from_learning(guild_id, message.author.id):
             return "discarded"
-        # Retención: ni el aprendizaje nuevo ni la relectura del historial admiten mensajes que ya
-        # estarían vencidos (la purga diaria los borraría de inmediato).
+        # Retención, dos fechas distintas. Esta comprobación usa la fecha ORIGINAL del
+        # mensaje (message.created_at, la de publicación): un mensaje ya más viejo que la
+        # retención no entra. Lo que sí entra queda con created_at = fecha de aprendizaje
+        # (default utc_now() de la fila) y la purga lo borra N días DESPUÉS de aprendido,
+        # no de publicado. Por eso un mensaje puede vivir hasta ~2N días desde que se escribió.
         if message.created_at.strftime("%Y-%m-%d %H:%M:%S") < corpus_cutoff(
             env_int("CORPUS_RETENTION_DAYS", 30)
         ):

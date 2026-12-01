@@ -1,6 +1,6 @@
 # Changelog
 
-**Last updated:** November 7, 2026
+**Last updated:** November 18, 2026
 
 A plain-language summary of Purgito's new features, improvements, and
 fixes. The full technical detail, for anyone who wants to read it, lives
@@ -11,6 +11,7 @@ in the [GitHub repository](https://github.com/Purgito/purgito-bot).
 ## Recent updates
 
 ### New
+- **Learning** section in the Statistics tab: a progress bar toward the 50 messages Purgito needs before it can generate phrases, a breakdown by channel, messages learned per day (separating live messages from history loads), upcoming expirations, and a projection only when there is enough data. It explains which messages don't count and how long they are kept.
 - Turning learning on for a channel (from `/settings`, `/setup` or the dashboard) now requires confirming a notice: it explains what Purgito stores, that it keeps it for 30 days at most, that anyone can exclude themselves and request deletion of their data in the Privacy Center, and that you must tell the server's members. Channels that were already learning are unchanged.
 - Privacy Center (https://purgito.app/privacidad): anyone can download their data, request its deletion (7 days at most), stop being learned from and imitated on every server, and make other requests about their data. It replaces the `/privacidad`, `/mis_datos` and `/borrar_mis_datos` commands, which are retired.
 - `!dl` now also downloads YouTube Shorts (`youtube.com/shorts/...` links). Regular YouTube videos still don't work.

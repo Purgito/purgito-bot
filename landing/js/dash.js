@@ -1997,10 +1997,11 @@ export async function loadStatsModule() {
   const epoch = _loadEpoch;
 
   try {
-    const [statsRes, channelsRes, activityRes] = await Promise.allSettled([
+    const [statsRes, channelsRes, activityRes, learningRes] = await Promise.allSettled([
       apiFetch(`/api/server/${GUILD_ID}/stats`),
       getChannels({ force: true }),
       apiFetch(`/api/server/${GUILD_ID}/stats/activity`),
+      apiFetch(`/api/server/${GUILD_ID}/learning`),
     ]);
 
     if (epoch !== _loadEpoch) return;
@@ -2184,11 +2185,185 @@ export async function loadStatsModule() {
       );
     }
 
-    box.append(header, usageGroup, activityRow, byChannelGroup, ...(recentActivityGroup ? [recentActivityGroup] : []));
+    // 0. Aprendizaje: progreso hacia el mínimo, canales, días y expiración.
+    // Sin datos del endpoint (fallo de red), la pestaña sigue igual que antes.
+    const learningGroup = learningRes.status === 'fulfilled'
+      ? buildLearningGroup(learningRes.value || {})
+      : null;
+
+    box.append(header, ...(learningGroup ? [learningGroup] : []), usageGroup, activityRow, byChannelGroup, ...(recentActivityGroup ? [recentActivityGroup] : []));
   } catch (e) {
     if (box) renderError(box, e);
   }
 }
+
+// ---------------- APRENDIZAJE (pestaña Estadísticas) ----------------
+// Solo consume agregados de /api/server/:id/learning. Las proyecciones se
+// muestran únicamente cuando el backend marca projection.reliable.
+function buildLearningGroup(data) {
+  const min = Number(data.min_corpus || 0);
+  const total = Number(data.corpus_total || 0);
+  const retention = Number(data.retention_days || 30);
+  const available = Boolean(data.markov_available);
+
+  const progress = el('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;' },
+    el('progress', {
+      class: 'prob-bar',
+      style: 'max-width:14rem;',
+      value: String(Math.min(total, min)),
+      max: String(Math.max(1, min)),
+    }),
+    el('span', { style: 'font-weight:600;' },
+      t('dash.learning.progress', { total: formatNumber(total), min: formatNumber(min) })),
+    el('span', {
+      class: available ? 'dm-badge' : 'dim',
+      style: 'font-size:12px;',
+    }, available ? t('dash.learning.ready') : t('dash.learning.missing', { n: formatNumber(Number(data.missing || 0)) }))
+  );
+
+  const channels = data.channels || [];
+  const channelRows = channels.length
+    ? el('div', { class: 'stat-channels' },
+        ...channels.map(c => el('div', { class: 'stat-channel-row' },
+          el('span', { class: 'stat-chan-name' }, c.name ? `#${c.name}` : t('dash.stats.channelUnavailable')),
+          el('span', { class: 'dim', style: 'font-size:12px;' },
+            formatNumber(Number(c.count || 0)), ' · ', t(`dash.learning.status.${c.status}`))
+        ))
+      )
+    : el('p', { class: 'dim' }, t('dash.learning.noChannels'));
+
+  const daily = data.daily || [];
+  const maxDay = Math.max(1, ...daily.map(d => d.learned || 0));
+  const dailyRows = el('div', { class: 'stat-channels' },
+    ...daily.map(d => el('div', { class: 'stat-channel-row' },
+      el('span', { class: 'stat-chan-name' }, d.day),
+      el('div', { style: 'display:flex;align-items:center;gap:8px;' },
+        el('progress', { class: 'prob-bar', style: 'max-width:8rem;', value: String(d.learned || 0), max: String(maxDay) }),
+        el('span', { class: 'dim', style: 'font-size:12px;white-space:nowrap;' },
+          t('dash.learning.dayText', {
+            learned: formatNumber(Number(d.learned || 0)),
+            organic: formatNumber(Number(d.organic || 0)),
+            bulk: formatNumber(Number(d.bulk || 0)),
+          }))
+      )
+    ))
+  );
+
+  const expiring = (data.expiry || []).filter(e => e.count > 0);
+  const expiryNode = expiring.length
+    ? el('ul', { class: 'dim', style: 'margin:0;padding-left:18px;' },
+        ...expiring.map(e => el('li', {}, t('dash.learning.expiresOn', { day: e.day, n: formatNumber(e.count) }))))
+    : el('p', { class: 'dim' }, t('dash.learning.noExpiry', { days: retention }));
+
+  const proj = data.projection || {};
+  const projNodes = [];
+  if (proj.reliable) {
+    const na = proj.no_activity;
+    if (na) projNodes.push(el('p', {}, na.below_on
+      ? t('dash.learning.projNoActivity', { day: na.below_on })
+      : t('dash.learning.projNoActivityNever')));
+    const wa = proj.with_activity;
+    if (wa) projNodes.push(el('p', {}, wa.below_on
+      ? t('dash.learning.projWithActivity', { day: wa.below_on, rate: String(proj.organic_rate_per_day) })
+      : t('dash.learning.projWithActivityNever', { rate: String(proj.organic_rate_per_day) })));
+  } else {
+    projNodes.push(el('p', { class: 'dim' }, t(`dash.learning.projReason.${proj.reason || 'sin_datos'}`)));
+  }
+
+  return formGroup(t('dash.learning.title'),
+    el('p', { class: 'dim' }, t('dash.learning.desc')),
+    progress,
+    el('div', { style: 'margin-top:16px;' },
+      el('div', { class: 'form-group-title' }, t('dash.learning.channelsTitle')),
+      el('p', { class: 'dim' }, t('dash.learning.channelsDesc')),
+      channelRows
+    ),
+    el('div', { style: 'margin-top:20px;' },
+      el('div', { class: 'form-group-title' }, t('dash.learning.dailyTitle')),
+      el('p', { class: 'dim' }, t('dash.learning.dailyDesc')),
+      dailyRows
+    ),
+    el('div', { style: 'margin-top:20px;' },
+      el('div', { class: 'form-group-title' }, t('dash.learning.expiryTitle')),
+      el('p', { class: 'dim' }, t('dash.learning.expiryDesc', { days: retention })),
+      expiryNode
+    ),
+    el('div', { style: 'margin-top:20px;' },
+      el('div', { class: 'form-group-title' }, t('dash.learning.projectionTitle')),
+      ...projNodes
+    ),
+    el('div', { style: 'margin-top:20px;' },
+      el('div', { class: 'form-group-title' }, t('dash.learning.explainTitle')),
+      el('p', { class: 'dim' }, t('dash.learning.explainFilters')),
+      el('p', { class: 'dim' }, t('dash.learning.explainRetention', { days: retention }))
+    )
+  );
+}
+
+addStrings({
+  es: {
+    'dash.learning.title': 'Aprendizaje',
+    'dash.learning.desc': 'Cuánto ha aprendido Purgito en este servidor y cuánto le falta para poder generar frases.',
+    'dash.learning.progress': '{total} de {min} mensajes',
+    'dash.learning.ready': 'Puede generar frases',
+    'dash.learning.missing': 'Le faltan {n} mensajes para generar frases',
+    'dash.learning.channelsTitle': 'Por canal',
+    'dash.learning.channelsDesc': 'Canales de los que Purgito aprende y cuántos mensajes tiene de cada uno.',
+    'dash.learning.noChannels': 'Ningún canal permitido todavía. Actívalo en Canales y Permisos.',
+    'dash.learning.status.active': 'aprendiendo',
+    'dash.learning.status.ignored': 'ignorado',
+    'dash.learning.status.nsfw': 'NSFW, no aprende',
+    'dash.learning.dailyTitle': 'Mensajes aprendidos por día',
+    'dash.learning.dailyDesc': 'Últimos 14 días. Orgánicos: aprendidos al publicarse. Carga: historial que Purgito leyó al activarse.',
+    'dash.learning.dayText': '{learned} · {organic} orgánicos · {bulk} de carga',
+    'dash.learning.expiryTitle': 'Próximas expiraciones',
+    'dash.learning.expiryDesc': 'Cada mensaje se borra {days} días después de que Purgito lo aprendió.',
+    'dash.learning.expiresOn': '{day}: caducan {n} mensajes',
+    'dash.learning.noExpiry': 'Ningún mensaje caduca en los próximos 14 días.',
+    'dash.learning.projectionTitle': 'Proyección',
+    'dash.learning.projNoActivity': 'Sin nuevos mensajes, dejaría de poder generar frases el {day}.',
+    'dash.learning.projNoActivityNever': 'Sin nuevos mensajes, seguiría pudiendo generar frases durante el periodo de retención.',
+    'dash.learning.projWithActivity': 'Al ritmo actual ({rate} mensajes/día), dejaría de poder generar frases el {day}.',
+    'dash.learning.projWithActivityNever': 'Al ritmo actual ({rate} mensajes/día) se mantiene por encima del mínimo.',
+    'dash.learning.projReason.sin_datos': 'Todavía no hay mensajes aprendidos para proyectar.',
+    'dash.learning.projReason.historial_corto': 'La proyección aparece cuando Purgito lleva al menos 14 días aprendiendo aquí.',
+    'dash.learning.projReason.pocas_inserciones_organicas': 'La proyección con actividad aparece con al menos 20 mensajes aprendidos en vivo en los últimos 14 días.',
+    'dash.learning.explainTitle': 'Qué cuenta y por qué',
+    'dash.learning.explainFilters': 'No se cuentan los mensajes de bots, los que solo tienen enlaces o símbolos, los de canales que no están permitidos ni los de personas que han excluido su aprendizaje.',
+    'dash.learning.explainRetention': 'Cada mensaje aprendido se conserva {days} días desde que Purgito lo aprendió, no desde que se escribió. Después se borra solo.',
+  },
+  en: {
+    'dash.learning.title': 'Learning',
+    'dash.learning.desc': 'How much Purgito has learned on this server and how much it still needs to generate phrases.',
+    'dash.learning.progress': '{total} of {min} messages',
+    'dash.learning.ready': 'Can generate phrases',
+    'dash.learning.missing': 'Needs {n} more messages to generate phrases',
+    'dash.learning.channelsTitle': 'By channel',
+    'dash.learning.channelsDesc': 'Channels Purgito learns from and how many messages it has from each.',
+    'dash.learning.noChannels': 'No channel allowed yet. Enable one in Channels and Permissions.',
+    'dash.learning.status.active': 'learning',
+    'dash.learning.status.ignored': 'ignored',
+    'dash.learning.status.nsfw': 'NSFW, not learning',
+    'dash.learning.dailyTitle': 'Messages learned per day',
+    'dash.learning.dailyDesc': 'Last 14 days. Live: learned when posted. Bulk: history Purgito read when it was enabled.',
+    'dash.learning.dayText': '{learned} · {organic} live · {bulk} bulk',
+    'dash.learning.expiryTitle': 'Upcoming expirations',
+    'dash.learning.expiryDesc': 'Each message is deleted {days} days after Purgito learned it.',
+    'dash.learning.expiresOn': '{day}: {n} messages expire',
+    'dash.learning.noExpiry': 'No messages expire in the next 14 days.',
+    'dash.learning.projectionTitle': 'Projection',
+    'dash.learning.projNoActivity': 'Without new messages, it would stop being able to generate phrases on {day}.',
+    'dash.learning.projNoActivityNever': 'Without new messages, it would keep generating phrases through the retention period.',
+    'dash.learning.projWithActivity': 'At the current rate ({rate} messages/day), it would stop being able to generate phrases on {day}.',
+    'dash.learning.projWithActivityNever': 'At the current rate ({rate} messages/day), it stays above the minimum.',
+    'dash.learning.projReason.sin_datos': 'No learned messages yet to project from.',
+    'dash.learning.projReason.historial_corto': 'The projection appears after Purgito has been learning here for at least 14 days.',
+    'dash.learning.projReason.pocas_inserciones_organicas': 'The projection with activity appears after at least 20 live-learned messages in the last 14 days.',
+    'dash.learning.explainTitle': 'What counts and why',
+    'dash.learning.explainFilters': 'Bot messages, messages with only links or symbols, messages from channels that are not allowed, and messages from people who opted out of learning are not counted.',
+    'dash.learning.explainRetention': 'Each learned message is kept {days} days from the day Purgito learned it, not from the day it was posted. Then it is deleted automatically.',
+  },
+});
 
 // ---------------- MÓDULOS ESPECÍFICOS DIRECTOS ----------------
 

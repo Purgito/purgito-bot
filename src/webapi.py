@@ -31,7 +31,7 @@ import random
 import re
 import secrets
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlencode, urlparse
@@ -127,6 +127,8 @@ from db import (
     count_corpus_by_channel,
     count_corpus_messages,
     count_corpus_messages_by_day,
+    learning_daily_counts,
+    learning_first_created_at,
     count_gif_urls,
     count_guild_corpus_messages,
     delete_channel_trigger,
@@ -263,6 +265,7 @@ from observability import metrics as obs_metrics
 from observability import rules as obs_rules
 from observability import runtime as obs_runtime
 from utils import LRUDict
+import learning_stats
 from webhook_identity import WebhookIdentityError, send_via_webhook
 import r2
 
@@ -2950,6 +2953,86 @@ async def _api_stats_activity(request: web.Request, guild_id: int) -> web.Respon
                 for c in await top_corpus_contributors(guild_id, limit=5)
             ],
             "top_words": generation.top_corpus_words(sample, limit=15),
+        }
+    )
+
+
+@guild_api
+async def _api_learning(request: web.Request, guild_id: int) -> web.Response:
+    """Panel «Aprendizaje» de la pestaña Estadísticas. Solo agregados: conteos
+    por día y por canal, y la proyección de expiración. No devuelve contenido
+    de mensajes, autores ni nada sobre derechos de privacidad. No consulta el
+    historial de Discord: lo aprendido se lee de corpus_messages."""
+    guild = _bot_guild(request, guild_id)
+    retention = env_int("CORPUS_RETENTION_DAYS", 30)
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=retention)).strftime("%Y-%m-%d %H:%M:%S")
+    (
+        per_channel,
+        ignored_list,
+        corpus_channels_list,
+        corpus_total,
+        daily_rows,
+        first_at,
+    ) = await asyncio.gather(
+        count_corpus_by_channel(guild_id),
+        list_ignored_channels(guild_id),
+        list_corpus_channels(guild_id),
+        count_guild_corpus_messages(guild_id),
+        learning_daily_counts(
+            guild_id, since, learning_stats.ORGANIC_LAG_SECONDS * 1000
+        ),
+        learning_first_created_at(guild_id),
+    )
+    ignored = set(ignored_list)
+    counts = {int(r["channel_id"]): r["count"] for r in per_channel}
+    text_channels = {c.id: c for c in getattr(guild, "text_channels", [])}
+    channels = []
+    for cid in corpus_channels_list:
+        ch = text_channels.get(cid)
+        if cid in ignored:
+            status = "ignored"
+        elif ch is not None and ch.is_nsfw():
+            status = "nsfw"
+        else:
+            status = "active"
+        channels.append(
+            {
+                "channel_id": str(cid),
+                "name": _channel_name(guild, cid),
+                "count": counts.get(cid, 0),
+                "status": status,
+            }
+        )
+    channels.sort(key=lambda c: -c["count"])
+    daily = {}
+    organic = {}
+    for r in daily_rows:
+        d = date.fromisoformat(r["day"])
+        daily[d] = r["total"]
+        organic[d] = r["organic"]
+    today = now.date()
+    window = []
+    for k in range(13, -1, -1):
+        d = today - timedelta(days=k)
+        t = daily.get(d, 0)
+        o = organic.get(d, 0)
+        window.append({"day": d.isoformat(), "learned": t, "organic": o, "bulk": t - o})
+    threshold = learning_stats.MARKOV_MIN_CORPUS
+    return web.json_response(
+        {
+            "min_corpus": threshold,
+            "retention_days": retention,
+            "corpus_total": corpus_total,
+            "markov_available": corpus_total >= threshold,
+            "missing": max(0, threshold - corpus_total),
+            "first_learned_at": first_at,
+            "channels": channels,
+            "daily": window,
+            "expiry": learning_stats.expiry_schedule(daily, today, retention=retention),
+            "projection": learning_stats.build_projection(
+                daily, organic, today, threshold=threshold, retention=retention
+            ),
         }
     )
 
@@ -6965,6 +7048,7 @@ async def start_web_server(bot: commands.Bot) -> None:
         app.router.add_get(f"{base}/emojis", _api_emojis)
         app.router.add_get(f"{base}/stats", _api_stats)
         app.router.add_get(f"{base}/stats/activity", _api_stats_activity)
+        app.router.add_get(f"{base}/learning", _api_learning)
         app.router.add_get(f"{base}/tasks", _api_server_tasks_get)
         app.router.add_get(f"{base}/style", _api_style_get)
         app.router.add_put(f"{base}/style", _api_style_put)

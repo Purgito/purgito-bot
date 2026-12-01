@@ -986,8 +986,14 @@ GIF_SENDER_RETENTION_DEFAULT_DAYS = 180
 
 
 def corpus_cutoff(days: int, now: datetime | None = None) -> str:
-    """Instante (UTC, texto) anterior al cual lo aprendido está vencido. Un único criterio para la purga
-    diaria, el recuento previo y el aprendizaje/relectura (que no admiten mensajes más viejos)."""
+    """Instante (UTC, texto) anterior al cual lo aprendido está vencido.
+
+    Compara contra corpus_messages.created_at / user_corpus.created_at, que son la
+    FECHA DE APRENDIZAJE (utc_now() al insertar), no la de publicación del mensaje.
+    Lo usan la purga diaria y el recuento previo. El aprendizaje y la relectura
+    comparan además la fecha ORIGINAL del mensaje contra este mismo instante para no
+    aceptar mensajes ya vencidos; ver _save_message_to_corpus en cogs/chat.py.
+    Semántica completa: src/learning_stats.py y docs/PRIVACY.md."""
     days = max(int(days), CORPUS_RETENTION_MIN_DAYS)
     return ((now or datetime.now(timezone.utc)) - timedelta(days=days)).strftime(
         "%Y-%m-%d %H:%M:%S"
@@ -1317,6 +1323,38 @@ async def count_guild_corpus_messages(guild_id: int) -> int:
     ) as cursor:
         row = await cursor.fetchone()
     return int(row[0] if row else 0)
+
+
+async def learning_daily_counts(guild_id: int, since: str, lag_ms: int) -> list[dict]:
+    """Agregado por día de aprendizaje (UTC) de corpus_messages: total, orgánicos
+    (aprendidos hasta `lag_ms` después de publicarse) y sin id de mensaje.
+    Solo conteos: nunca devuelve contenido ni autores."""
+    db = await get_db()
+    async with db.execute(
+        "SELECT substr(created_at, 1, 10) AS dia, COUNT(*) AS total, "
+        "COUNT(*) FILTER (WHERE message_id IS NULL) AS sin_id, "
+        "COUNT(*) FILTER (WHERE message_id IS NOT NULL AND "
+        "  (EXTRACT(EPOCH FROM created_at::timestamp) * 1000 "
+        "   - (((message_id >> 22) + 1420070400000)::numeric)) <= ?) AS organicos "
+        "FROM corpus_messages WHERE guild_id=? AND created_at >= ? "
+        "GROUP BY 1 ORDER BY 1",
+        (lag_ms, guild_id, since),
+    ) as cursor:
+        rows = await cursor.fetchall()
+    return [
+        {"day": r[0], "total": int(r[1]), "unknown_id": int(r[2]), "organic": int(r[3])}
+        for r in rows
+    ]
+
+
+async def learning_first_created_at(guild_id: int) -> str | None:
+    """Fecha de aprendizaje más antigua que aún queda en el corpus del servidor."""
+    db = await get_db()
+    async with db.execute(
+        "SELECT MIN(created_at) FROM corpus_messages WHERE guild_id=?", (guild_id,)
+    ) as cursor:
+        row = await cursor.fetchone()
+    return row[0] if row and row[0] else None
 
 
 async def count_corpus_messages(guild_id: int, channel_id: int) -> int:

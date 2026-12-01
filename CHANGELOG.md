@@ -11,9 +11,19 @@ un servidor de Discord, en lenguaje simple, vive en `docs/NOVEDADES.md`
 ## [Unreleased]
 
 ### Added
+- `GET /api/server/{id}/learning` (panel «Aprendizaje» de la pestaña Estadísticas): solo agregados —
+  total vs `MARKOV_MIN_CORPUS`, desglose por canal con estado, conteos diarios de 14 días separando
+  aprendizaje orgánico (≤ 300 s desde la publicación según el snowflake) y carga de historial,
+  expiraciones de los próximos 14 días y proyección solo si `projection.reliable`.
+- `src/learning_stats.py`: cálculos puros (clasificación, proyección, fiabilidad) sin DB ni Discord.
+- `db.learning_daily_counts()` y `db.learning_first_created_at()`: consultas agregadas sobre `corpus_messages`.
+  Solo devuelven conteos; no leen contenido ni autores.
 - Studio: vista **Comandos**, un explorador completo del uso real de cada comando (`!gif`, `!dl`, `/imitar`…): ranking con búsqueda, filtro por tipo, varios órdenes y cambio frente al período anterior, y ficha con historial por hora/día (con los huecos de cobertura sin rellenar), resultado, latencia y de cuántos servidores depende. Nuevo endpoint de solo lectura `GET /internal/studio/commands` (mismo gate, período y filtros que `/report`) que aprovecha la tabla `studio_usage` existente: sin esquema nuevo, sin métricas nuevas y sin identificar servidores (solo cuántos son y qué fracción aporta cada uno). El panel lo reenvía con la misma autenticación de servicio y las mismas protecciones de Access que `/report`. El explorador antiguo de Funciones se sustituye por los cinco comandos más usados y un acceso a la vista nueva.
 
 ### Fixed
+- Comentarios de retención en `cogs/chat.py` y `db.corpus_cutoff` describían una semántica incorrecta.
+  Ahora dicen que la comprobación de aprendizaje usa la fecha original del mensaje y la purga usa la de aprendizaje
+  (`created_at`). Sin cambio de comportamiento.
 - Studio: un fallo puntual al descargar las claves públicas de Cloudflare Access dejaba a todo el mundo fuera 5 minutos (403 `keys-unavailable` y luego `kid`), porque el límite contra descargas forzadas también se aplicaba tras un error. Ahora la descarga se reintenta enseguida una vez y, si vuelve a fallar, a los 10 s; si ya había claves, una renovación fallida sigue usando las anteriores hasta 24 h; las claves se cargan al arrancar el panel, y se registra la causa del fallo. El límite de 5 minutos para `kid` desconocidos con claves válidas no cambia.
 - Studio: tras introducir el código de un solo uso de Cloudflare Access, el panel respondía 403 (y seguía así al recargar) porque la vuelta desde `<equipo>.cloudflareaccess.com` es una navegación entre sitios y el origen rechazaba todo `Sec-Fetch-Site: cross-site`, aun con un JWT válido. Ahora se admite solo la navegación de nivel superior que lee el documento (`GET`/`HEAD` a `/`, modo `navigate`, destino `document`); la validación del JWT, la lista de correos, la puerta de loopback/Host y las protecciones CSRF de las escrituras no cambian. Los rechazos registran método, ruta y cabeceras `Sec-Fetch-*` (nunca el token), y el rechazo de escrituras sin JSON/`X-Studio-Request` deja de ser silencioso.
 

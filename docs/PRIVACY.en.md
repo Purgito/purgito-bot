@@ -56,7 +56,7 @@ Discord, Cloudflare, Polar.sh and Railway may process data outside Chile, so som
 
 Data is kept only as long as it is needed, for these periods:
 
-- **Learned messages and each person's writing style:** up to 30 days from when Purgito learned them. Earlier than that, if a server reaches its message limit (higher with Premium), the oldest are discarded. The purge runs daily and also covers inactive servers.
+- **Learned messages and each person's writing style:** up to 30 days from when Purgito learned them. The 30 days are counted from learning, not from when the message was written: a message is only learned if it was less than 30 days old when it arrived, so in the worst case it can be kept for about 60 days after someone wrote it. The purge runs every day (and when the bot restarts), so an expired message can remain for up to 24 hours. History loads made before November 8, 2026 were stored without this check and are deleted 30 days after they were loaded. Earlier than that, if a server reaches its message limit (higher with Premium), the oldest are discarded. The purge runs daily and also covers inactive servers.
 - **GIFs:** if you delete the original message on Discord, the sender record is deleted and, if nobody else shared the GIF independently, so are the GIF and its file. After 180 days that record is deleted as well, but the GIF may stay in the gallery without attribution until an administrator removes it.
 - **Audit log and usage statistics:** 90 days.
 - **Special phrases and scheduled announcements:** as long as they exist.

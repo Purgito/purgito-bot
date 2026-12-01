@@ -56,7 +56,7 @@ Discord, Cloudflare, Polar.sh y Railway pueden tratar datos fuera de Chile, de m
 
 Los datos se conservan solo mientras son necesarios, con estos plazos:
 
-- **Mensajes aprendidos y estilo de escritura por persona:** hasta 30 días desde que Purgito los aprendió. Antes, si el servidor llega a su límite de mensajes (mayor con Premium), se descartan los más antiguos. La purga es diaria y alcanza también a los servidores inactivos.
+- **Mensajes aprendidos y estilo de escritura por persona:** hasta 30 días desde que Purgito los aprendió. Los 30 días se cuentan desde el aprendizaje, no desde que se escribió el mensaje: un mensaje solo se aprende si tenía menos de 30 días al llegar, así que en el peor caso puede conservarse hasta unos 60 días desde que alguien lo escribió. La purga corre cada día (y al reiniciar el bot), por lo que un mensaje vencido puede seguir unas horas hasta 24 h. Las cargas de historial anteriores al 8 de noviembre de 2026 se guardaron sin esta comprobación y se borran 30 días después de su carga. Antes, si el servidor llega a su límite de mensajes (mayor con Premium), se descartan los más antiguos. La purga es diaria y alcanza también a los servidores inactivos.
 - **GIFs:** si borras el mensaje original en Discord, se elimina el registro del remitente y, si nadie más lo compartió de forma independiente, también el GIF y su archivo. Al cumplirse los 180 días se elimina igualmente ese registro, pero el GIF puede seguir en la galería sin atribución hasta que un administrador lo quite.
 - **Registro de auditoría y estadísticas de uso:** 90 días.
 - **Frases especiales y anuncios programados:** mientras existan.

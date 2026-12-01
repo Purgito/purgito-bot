@@ -1,6 +1,6 @@
 # Novedades
 
-**Última actualización:** 7 de noviembre de 2026
+**Última actualización:** 18 de noviembre de 2026
 
 Un resumen de las funciones nuevas, mejoras y arreglos de Purgito, en
 lenguaje simple. El detalle técnico completo, para quien quiera leerlo,
@@ -11,6 +11,7 @@ vive en el [repositorio en GitHub](https://github.com/Purgito/purgito-bot).
 ## Novedades recientes
 
 ### Nuevo
+- Sección **Aprendizaje** en la tab Estadísticas: barra de progreso hacia los 50 mensajes que necesita Purgito para generar frases, desglose por canal, mensajes aprendidos por día (separando los de publicación en vivo de los de carga de historial), próximas expiraciones y una proyección solo cuando hay datos suficientes. Explica qué mensajes no cuentan y cuánto se conservan.
 - Al activar el aprendizaje de un canal (desde `/settings`, `/setup` o el dashboard) hay que confirmar un aviso: explica qué guarda Purgito, que lo guarda como máximo 30 días, que cada persona puede excluirse y pedir la eliminación de sus datos en el Centro de Privacidad, y que debes avisar a los miembros del servidor. Los canales que ya aprendían no cambian.
 - Centro de Privacidad (https://purgito.app/privacidad): cada persona puede descargar sus datos, pedir su eliminación (plazo máximo de 7 días), dejar de ser aprendida e imitada en todos los servidores y hacer otras solicitudes sobre sus datos. Reemplaza a los comandos `/privacidad`, `/mis_datos` y `/borrar_mis_datos`, que se retiran.
 - `!dl` ahora también descarga YouTube Shorts (links `youtube.com/shorts/...`). Los videos normales de YouTube siguen sin funcionar.
