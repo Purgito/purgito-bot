@@ -169,3 +169,13 @@ def count_event(event: dict) -> None:
     EVENTS.labels(etype, event["severity"]).inc()
     if event["severity"] in ("error", "critical"):
         ERRORS.labels(event["event_type"].split(".")[0]).inc()
+
+
+def _register_perf_collector() -> None:
+    """Sondas PERF_PROBES (apagadas por defecto): sin series, el colector no emite nada."""
+    import perf_probes
+
+    REGISTRY.register(perf_probes.PerfCollector())
+
+
+_register_perf_collector()

@@ -29,12 +29,13 @@ tuitear un link a cualquier sitio), así que permitirlo reabriría el mismo
 hueco que esta allowlist existe para cerrar.
 """
 
-import asyncio
+import contextvars
 import logging
 import os
 import re
 import shutil
 import tempfile
+import time
 from urllib.parse import urlparse
 
 import discord
@@ -43,6 +44,8 @@ from discord import app_commands
 from discord.ext import commands
 
 import cobalt
+import executors
+import perf_probes
 import r2
 from config import env_int
 from db import DEFAULT_COMMAND_PREFIX, get_guild_prefix
@@ -142,6 +145,23 @@ def _is_no_video_error(e: Exception) -> bool:
     return "no video" in str(e).lower()
 
 
+# Con las sondas `dl` activas, `dl()` pone aquí un dict que el hilo de yt-dlp
+# rellena con marcas de tiempo (solo floats: sin URLs ni nombres de archivo).
+_DL_TIMINGS: contextvars.ContextVar = contextvars.ContextVar("dl_timings", default=None)
+
+
+def _progress_hook(timings: dict):
+    def hook(d: dict) -> None:
+        now = time.perf_counter()
+        status = d.get("status")
+        if status == "downloading":
+            timings.setdefault("first_bytes", now)
+        elif status == "finished":
+            timings["finished"] = now
+
+    return hook
+
+
 def _attempt_download(
     url: str, max_bytes: int, extra_opts: dict | None = None
 ) -> tuple[str, dict]:
@@ -163,6 +183,9 @@ def _attempt_download(
         "retries": 2,
         **(extra_opts or {}),
     }
+    timings = _DL_TIMINGS.get()
+    if timings is not None:
+        ydl_opts["progress_hooks"] = [_progress_hook(timings)]
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
@@ -404,7 +427,7 @@ async def _fetch_direct_media_bytes(
             log.debug("Fallo descargando archivo directo de %s", url, exc_info=True)
             return None
 
-    return await asyncio.to_thread(_download)
+    return await executors.run("ytdlp", "dl.direct_media", _download)
 
 
 class Download(commands.Cog):
@@ -451,30 +474,50 @@ class Download(commands.Cog):
             max_bytes = min(max_bytes, ctx.guild.filesize_limit)
 
         tmp_dir = None
+        timings: dict | None = {} if perf_probes.enabled("dl") else None
         async with ctx.typing():
+            t_start = time.perf_counter()
+            token = _DL_TIMINGS.set(timings)
             try:
-                path, is_sensitive = await asyncio.to_thread(
-                    _download_video, link, max_bytes
+                path, is_sensitive = await executors.run(
+                    "ytdlp", "dl.thread", _download_video, link, max_bytes
                 )
                 tmp_dir = os.path.dirname(path)
+                perf_probes.count("dl.result", "ok")
             except DownloadTooLarge as e:
+                perf_probes.count("dl.result", "too_large")
                 await ctx.reply(
                     t("download.dl.too_large", locale, mb=e.max_bytes // (1024 * 1024))
                 )
                 return
             except NoVideoInPost:
+                perf_probes.count("dl.result", "no_video")
                 await ctx.reply(t("download.dl.no_video_in_post", locale))
                 return
             except DownloadFailed:
+                perf_probes.count("dl.result", "failed")
                 await ctx.reply(t("download.dl.failed", locale))
                 return
+            finally:
+                _DL_TIMINGS.reset(token)
+                if timings is not None:
+                    total_ms = (time.perf_counter() - t_start) * 1000
+                    perf_probes.observe("dl.total", total_ms)
+                    first = timings.get("first_bytes")
+                    if first is not None:
+                        perf_probes.observe("dl.extract", (first - t_start) * 1000)
+                        end = timings.get("finished", first)
+                        perf_probes.observe("dl.download", (end - first) * 1000)
 
         try:
             channel_is_nsfw = getattr(ctx.channel, "is_nsfw", lambda: False)()
             if is_sensitive and not channel_is_nsfw:
                 await ctx.reply(t("download.dl.nsfw_channel_required", locale))
                 return
-            await reply_with_file(ctx, locale, discord.File(path))
+            if path and os.path.exists(path):
+                perf_probes.observe_kib("dl.size", os.path.getsize(path))
+            with perf_probes.stage("dl.deliver"):
+                await reply_with_file(ctx, locale, discord.File(path))
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 

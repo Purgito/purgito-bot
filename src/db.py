@@ -12,6 +12,7 @@ import asyncpg
 import regex
 
 import config
+import perf_probes
 import pgdb
 import r2
 
@@ -1959,6 +1960,20 @@ async def get_random_gif_candidates(guild_id: int, limit: int = 3) -> list[dict]
     return [
         {"id": r[0], "url": r[1], "media_url": r[2], "content_hash": r[3]} for r in rows
     ]
+
+
+async def get_gif_candidate(guild_id: int, gif_id: int) -> dict | None:
+    """Un GIF concreto del servidor (para validar que uno precargado sigue vivo:
+    no fue borrado ni pertenece a otro guild). Lectura simple por clave primaria."""
+    db = await get_db()
+    async with db.execute(
+        "SELECT id, url, media_url, content_hash FROM corpus_gifs WHERE id=? AND guild_id=?",
+        (gif_id, guild_id),
+    ) as cursor:
+        r = await cursor.fetchone()
+    if not r:
+        return None
+    return {"id": r[0], "url": r[1], "media_url": r[2], "content_hash": r[3]}
 
 
 async def count_gif_urls(guild_id: int) -> int:
@@ -5878,6 +5893,73 @@ def corpus_total_limit(guild_id: int | None) -> int:
     )
 
 
+# --- Recortes del corpus FUERA de `_db_lock` (OPT-IN: optimización `trim_outside_lock`) ---
+# Un recorte es un DELETE autocontenido sobre las filas MÁS VIEJAS de un canal/autor:
+# no lee-modifica-escribe nada que otro código del bot dé por exclusivo, y su único
+# efecto es borrar (sin lápidas, R2 ni contadores). Aun así hoy corre dentro del lock
+# global y, cuando el disco tarda (0,5-1,9 s medidos en producción), frena TODAS las
+# escrituras del bot, incluido guardar el mensaje que se acaba de leer.
+# Fuera del lock: statement suelto del pool (autocommit), por lotes, con
+# FOR UPDATE SKIP LOCKED -> el recorte NUNCA espera una fila que otra transacción
+# tiene tomada (p. ej. un borrado por privacidad), así que no puede formar un
+# interbloqueo con ella; lo que no pudo borrar lo borra el siguiente recorte.
+_TRIM_BATCH_ROWS = 1000
+_trim_unlocked_sem: asyncio.Semaphore | None = None
+
+# El id de corte (la fila nº `to_delete` por antigüedad) acota QUÉ se puede borrar: solo
+# las `to_delete` más viejas. Si alguna está tomada por otra transacción se salta (no se
+# borra otra más nueva en su lugar): queda para el próximo recorte.
+_SQL_CUTOFF_CORPUS = (
+    "SELECT id FROM corpus_messages WHERE guild_id=? AND channel_id=? "
+    "ORDER BY id ASC OFFSET ? LIMIT 1"
+)
+_SQL_TRIM_CORPUS_UNLOCKED = (
+    "DELETE FROM corpus_messages WHERE id IN (SELECT id FROM corpus_messages "
+    "WHERE guild_id=? AND channel_id=? AND id <= ? ORDER BY id ASC LIMIT ? "
+    "FOR UPDATE SKIP LOCKED)"
+)
+_SQL_CUTOFF_USER = (
+    "SELECT id FROM user_corpus WHERE guild_id=? AND author_id=? "
+    "ORDER BY id ASC OFFSET ? LIMIT 1"
+)
+_SQL_TRIM_USER_UNLOCKED = (
+    "DELETE FROM user_corpus WHERE id IN (SELECT id FROM user_corpus "
+    "WHERE guild_id=? AND author_id=? AND id <= ? ORDER BY id ASC LIMIT ? "
+    "FOR UPDATE SKIP LOCKED)"
+)
+
+
+def trim_outside_lock_enabled() -> bool:
+    return perf_probes.feature("trim_outside_lock")
+
+
+async def _trim_in_batches(
+    db, cutoff_sql: str, delete_sql: str, key: tuple, to_delete: int
+) -> int:
+    """Borra las `to_delete` filas más viejas en lotes de _TRIM_BATCH_ROWS, cada uno su
+    propio statement (sin `_db_lock`). Devuelve cuántas borró."""
+    global _trim_unlocked_sem
+    if to_delete <= 0:
+        return 0
+    if _trim_unlocked_sem is None:
+        _trim_unlocked_sem = asyncio.Semaphore(1)  # a lo sumo un recorte a la vez
+    deleted = 0
+    async with _trim_unlocked_sem:
+        async with db.execute(cutoff_sql, (*key, to_delete - 1)) as cur:
+            row = await cur.fetchone()
+        if not row:
+            return 0  # hay menos filas que `to_delete`: otro recorte ya trabajó
+        cutoff = row[0]
+        while True:
+            cur = await db.execute(delete_sql, (*key, cutoff, _TRIM_BATCH_ROWS))
+            got = max(cur.rowcount, 0)
+            deleted += got
+            if got < _TRIM_BATCH_ROWS:
+                break  # no quedan más viejas libres (el resto está tomado)
+            await asyncio.sleep(0)  # cede el loop entre lotes
+    return deleted
+
+
 async def trim_corpus_if_needed(guild_id: int, channel_id: int) -> None:
     """Recorta corpus_messages al límite configurado, por canal (no por guild):
     un canal con mucho historial no debe desplazar el corpus de otros canales
@@ -5893,13 +5975,18 @@ async def trim_corpus_if_needed(guild_id: int, channel_id: int) -> None:
     if count <= max_msgs:
         return
     to_delete = count - max_msgs
-    async with _db_lock:
-        await db.execute(
-            "DELETE FROM corpus_messages WHERE guild_id=? AND channel_id=? AND id IN "
-            "(SELECT id FROM corpus_messages WHERE guild_id=? AND channel_id=? ORDER BY id ASC LIMIT ?)",
-            (guild_id, channel_id, guild_id, channel_id, to_delete),
-        )
-        await db.commit()
+    if trim_outside_lock_enabled():
+        with perf_probes.stage("lock.trim", "corpus_unlocked"):
+            await _trim_in_batches(
+                db,
+                _SQL_CUTOFF_CORPUS,
+                _SQL_TRIM_CORPUS_UNLOCKED,
+                (guild_id, channel_id),
+                to_delete,
+            )
+        return
+    with perf_probes.stage("lock.trim", "corpus_inline"):
+        await _trim_corpus_inline(db, guild_id, channel_id, to_delete)
     log.debug(
         "trim_corpus: guild %s canal %s eliminados %d msgs (era %d, límite %d)",
         guild_id,
@@ -5908,6 +5995,16 @@ async def trim_corpus_if_needed(guild_id: int, channel_id: int) -> None:
         count,
         max_msgs,
     )
+
+
+async def _trim_corpus_inline(db, guild_id: int, channel_id: int, to_delete: int):
+    async with _db_lock:
+        await db.execute(
+            "DELETE FROM corpus_messages WHERE guild_id=? AND channel_id=? AND id IN "
+            "(SELECT id FROM corpus_messages WHERE guild_id=? AND channel_id=? ORDER BY id ASC LIMIT ?)",
+            (guild_id, channel_id, guild_id, channel_id, to_delete),
+        )
+        await db.commit()
 
 
 def _water_fill_threshold(counts: list[int], cap: int) -> int:
@@ -5957,6 +6054,18 @@ async def trim_guild_total_if_needed(guild_id: int) -> None:
     if total <= cap:
         return
     threshold = _water_fill_threshold(list(counts.values()), cap)
+    if trim_outside_lock_enabled():
+        with perf_probes.stage("lock.trim", "guild_total_unlocked"):
+            for channel_id, count in counts.items():
+                if count - threshold > 0:
+                    await _trim_in_batches(
+                        db,
+                        _SQL_CUTOFF_CORPUS,
+                        _SQL_TRIM_CORPUS_UNLOCKED,
+                        (guild_id, channel_id),
+                        count - threshold,
+                    )
+        return
     async with _db_lock:
         affected = 0
         for channel_id, count in counts.items():
@@ -6001,6 +6110,16 @@ async def trim_user_corpus_if_needed(guild_id: int, author_id: int) -> None:
     if count <= max_msgs:
         return
     to_delete = count - max_msgs
+    if trim_outside_lock_enabled():
+        with perf_probes.stage("lock.trim", "user_unlocked"):
+            await _trim_in_batches(
+                db,
+                _SQL_CUTOFF_USER,
+                _SQL_TRIM_USER_UNLOCKED,
+                (guild_id, author_id),
+                to_delete,
+            )
+        return
     async with _db_lock:
         await db.execute(
             "DELETE FROM user_corpus WHERE guild_id=? AND author_id=? AND id IN "

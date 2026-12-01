@@ -4,6 +4,7 @@ import asyncio
 import io
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import quote, urlparse
@@ -12,6 +13,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+import executors
+import gif_cache
+import perf_probes
 import r2
 from db import (
     count_gif_urls,
@@ -104,7 +108,15 @@ class _LRUGifCache:
         self._cache.clear()
 
 
-_GIF_CACHE = _LRUGifCache(128)
+# Optimización `gif_cache` encendida -> caché acotada por bytes+TTL (ver gif_cache.py); si no, la de siempre.
+_GIF_CACHE = gif_cache.SwitchableCache(_LRUGifCache(128))
+
+
+def _cache_get(key: str, kind: str) -> bytes | None:
+    """Lectura de la caché + contador hit/miss (sin ids ni URLs: solo el tipo de clave)."""
+    val = _GIF_CACHE.get(key)
+    perf_probes.count("gif.cache", f"{kind}:{'hit' if val else 'miss'}")
+    return val
 
 
 # r2.upload_gif_sync es caro (descarga hasta MAX_GIF_DOWNLOAD_BYTES, gifsicle,
@@ -124,7 +136,8 @@ _UPLOAD_CONCURRENCY = asyncio.Semaphore(2)
 
 async def _upload_gif_throttled(url: str) -> "r2.GifUpload | None":
     async with _UPLOAD_CONCURRENCY:
-        return await asyncio.to_thread(r2.upload_gif_sync, url)
+        with perf_probes.stage("gif.r2_upload_sync"):
+            return await executors.run("r2", "gif.r2_upload", r2.upload_gif_sync, url)
 
 
 async def _save_one_gif(
@@ -321,6 +334,15 @@ async def resolve_media_url(url: str) -> str | None:
 
 
 async def fetch_gif_bytes(url: str, timeout: float = 8.0) -> bytes | None:
+    if not gif_cache.enabled() or not url or not isinstance(url, str):
+        return await _fetch_gif_bytes(url, timeout)
+    # Vuelo único: dos pedidos simultáneos del mismo GIF = una sola descarga.
+    return await gif_cache.single_flight(
+        ("url", url.strip()), lambda: _fetch_gif_bytes(url, timeout)
+    )
+
+
+async def _fetch_gif_bytes(url: str, timeout: float = 8.0) -> bytes | None:
     """Descarga bytes de un GIF desde una URL remota de forma segura contra SSRF.
 
     - Valida el host contra los proveedores de GIFs autorizados.
@@ -333,7 +355,7 @@ async def fetch_gif_bytes(url: str, timeout: float = 8.0) -> bytes | None:
         return None
     url = url.strip()
 
-    cached = _GIF_CACHE.get(url)
+    cached = _cache_get(url, "url")
     if cached:
         return cached
 
@@ -345,10 +367,11 @@ async def fetch_gif_bytes(url: str, timeout: float = 8.0) -> bytes | None:
     target_url = url
     # Si es página de Tenor o Giphy sin .gif directo, resolver primero
     if not target_url.lower().split("?")[0].endswith(".gif"):
-        resolved = await resolve_media_url(target_url)
+        with perf_probes.stage("gif.resolve"):
+            resolved = await resolve_media_url(target_url)
         if resolved:
             target_url = resolved
-            cached = _GIF_CACHE.get(target_url)
+            cached = _cache_get(target_url, "resolved")
             if cached:
                 _GIF_CACHE.set(url, cached)
                 return cached
@@ -405,8 +428,10 @@ async def fetch_gif_bytes(url: str, timeout: float = 8.0) -> bytes | None:
             log.debug("Fallo descargando GIF de %s", target_url, exc_info=True)
             return None
 
-    data = await asyncio.to_thread(_download)
+    with perf_probes.stage("gif.provider_download"):
+        data = await executors.run("r2", "gif.provider_download", _download)
     if data:
+        perf_probes.observe_kib("gif.size", len(data), "provider")
         _GIF_CACHE.set(url, data)
         if target_url != url:
             _GIF_CACHE.set(target_url, data)
@@ -417,12 +442,14 @@ async def fetch_gif_from_storage(content_hash: str) -> bytes | None:
     """Obtiene los bytes del GIF desde R2 / Cloudflare."""
     if not content_hash or not r2.gifs_available():
         return None
-    cached = _GIF_CACHE.get(content_hash)
+    cached = _cache_get(content_hash, "hash")
     if cached:
         return cached
     key = r2.gif_key(content_hash)
-    data = await asyncio.to_thread(r2.get_gif_bytes_sync, key)
+    with perf_probes.stage("gif.r2_get"):
+        data = await executors.run("r2", "gif.r2_get", r2.get_gif_bytes_sync, key)
     if data and is_valid_gif_bytes(data):
+        perf_probes.observe_kib("gif.size", len(data), "r2")
         _GIF_CACHE.set(content_hash, data)
         return data
     pub = r2.public_gifs_url()
@@ -440,11 +467,17 @@ async def _promote_gif_to_r2(gif_id: int, guild_id: int, data: bytes) -> None:
     if not r2.gifs_available():
         return
     try:
-        up = await asyncio.to_thread(r2.upload_gif_bytes_sync, data)
+        with perf_probes.stage("gif.promote_upload"):
+            up = await executors.run(
+                "r2", "gif.promote", r2.upload_gif_bytes_sync, data
+            )
+        if not (up and up.url and up.content_hash):
+            perf_probes.count("gif.promote", "no_result")
         if up and up.url and up.content_hash:
             import db
 
             await update_gif_storage(gif_id, up.url, up.content_hash)
+            perf_probes.count("gif.promote", "ok")
             db_conn = await db.get_db()
             async with db._db_lock:
                 await db._retain_gif_object(
@@ -456,7 +489,92 @@ async def _promote_gif_to_r2(gif_id: int, guild_id: int, data: bytes) -> None:
                 )
                 await db_conn.commit()
     except Exception:
+        perf_probes.count("gif.promote", "error")
         log.debug("Error promoviendo GIF id=%s a R2", gif_id, exc_info=True)
+
+
+# --- Opt-in: salud 'ok' fuera del camino de respuesta / GIF siguiente precargado ---
+_bg_tasks: set = set()
+
+
+def _spawn_bg(coro) -> None:
+    task = asyncio.create_task(coro)
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+
+
+async def _record_ok_bg(gif_id: int) -> None:
+    try:
+        with perf_probes.stage("gif.health_write", "bg"):
+            await record_gif_health_check(gif_id, "ok")
+    except Exception:
+        perf_probes.count("gif.health_write", "error")
+        log.debug("No se pudo guardar la salud 'ok' del GIF %s", gif_id, exc_info=True)
+
+
+# guild_id -> (candidato, monotonic). Un solo GIF "ya elegido y ya descargado" por
+# servidor, solo si hubo uso reciente; caduca igual que la caché de bytes.
+_PREFETCHED: dict[int, tuple[dict, float]] = {}
+_PREFETCH_TTL = 600.0
+_PREFETCH_SEM = asyncio.Semaphore(1)
+_prefetching: set[int] = set()
+
+
+async def _prefetch_next(guild_id: int) -> None:
+    if guild_id in _prefetching or guild_id in _PREFETCHED:
+        return
+    _prefetching.add(guild_id)
+    try:
+        async with _PREFETCH_SEM:
+            with perf_probes.stage("gif.prefetch"):
+                cands = await get_random_gif_candidates(guild_id, limit=1)
+                if not cands:
+                    return
+                cand = cands[0]
+                data = None
+                if cand.get("content_hash"):
+                    data = await fetch_gif_from_storage(cand["content_hash"])
+                if not data:
+                    mu = cand.get("media_url")
+                    target = (
+                        mu
+                        if mu
+                        and not mu.lower()
+                        .split("?")[0]
+                        .endswith((".png", ".jpg", ".jpeg", ".webp"))
+                        else cand["url"]
+                    )
+                    data = await fetch_gif_bytes(target)
+                if data and is_valid_gif_bytes(data):
+                    _PREFETCHED[guild_id] = (cand, time.monotonic())
+                    perf_probes.count("gif.prefetch", "ready")
+                else:
+                    perf_probes.count("gif.prefetch", "failed")
+    except Exception:
+        perf_probes.count("gif.prefetch", "error")
+        log.debug("Precarga de GIF fallida", exc_info=True)
+    finally:
+        _prefetching.discard(guild_id)
+
+
+async def _take_prefetched(guild_id: int) -> dict | None:
+    """Candidato precargado si sigue vivo en la base (no borrado ni movido de
+    servidor). Se consume: un uso, una precarga."""
+    item = _PREFETCHED.pop(guild_id, None)
+    if item is None:
+        return None
+    cand, stamp = item
+    if time.monotonic() - stamp > _PREFETCH_TTL:
+        perf_probes.count("gif.prefetch", "stale")
+        return None
+    from db import get_gif_candidate
+
+    fresh = await get_gif_candidate(guild_id, cand["id"])
+    if fresh is None:
+        perf_probes.count("gif.prefetch", "gone")
+        return None
+    perf_probes.count("gif.prefetch", "used")
+    return fresh
 
 
 async def get_live_gif(
@@ -476,19 +594,36 @@ async def get_live_gif(
     - Timeout puntual o caída de red: registra 'unreachable' sin acumular strikes.
     - Continúa con el siguiente candidato disponible hasta agotar `attempts`.
     """
-    total = await count_gif_urls(guild_id)
-    if total < MIN_GIFS_PER_GUILD:
-        return None
+    with perf_probes.stage("gif.total"):
+        return await _get_live_gif(guild_id, attempts, timeout)
 
-    candidates = await get_random_gif_candidates(guild_id, limit=attempts)
-    for gif in candidates:
+
+async def _get_live_gif(
+    guild_id: int, attempts: int, timeout: float
+) -> discord.File | None:
+    use_prefetch = perf_probes.feature("gif_prefetch") and gif_cache.enabled()
+    with perf_probes.stage("gif.candidates"):
+        total = await count_gif_urls(guild_id)
+        if total < MIN_GIFS_PER_GUILD:
+            return None
+        candidates = []
+        if use_prefetch:
+            pre = await _take_prefetched(guild_id)
+            if pre:
+                candidates.append(pre)
+        candidates += await get_random_gif_candidates(guild_id, limit=attempts)
+    for gif in candidates[: max(attempts, 1) + (1 if use_prefetch else 0)]:
         gif_id = gif["id"]
         content_hash = gif.get("content_hash")
         data: bytes | None = None
+        source = "none"
 
         # 1. Preferir storage R2 / cache de contenido si ya tiene content_hash
         if content_hash:
-            data = await fetch_gif_from_storage(content_hash)
+            with perf_probes.stage("gif.fetch", "r2_or_cache"):
+                data = await fetch_gif_from_storage(content_hash)
+            if data:
+                source = "hash"
 
         # 2. Si no tiene hash o falló R2, descargar desde media_url o url
         if not data:
@@ -500,17 +635,34 @@ async def get_live_gif(
             else:
                 target_url = gif["url"]
 
-            data = await fetch_gif_bytes(target_url, timeout=timeout)
+            with perf_probes.stage("gif.fetch", "provider_or_cache"):
+                data = await fetch_gif_bytes(target_url, timeout=timeout)
+            if data:
+                source = "provider"
 
         if data and is_valid_gif_bytes(data):
-            await record_gif_health_check(gif_id, "ok")
+            perf_probes.count(
+                "gif.served", f"{source}:{'hash' if content_hash else 'nohash'}"
+            )
+            if perf_probes.feature("gif_async_health"):
+                # La marca 'ok' no necesita estar escrita antes de contestar; un
+                # fallo solo pierde esa marca (el chequeo diario la recalcula).
+                _spawn_bg(_record_ok_bg(gif_id))
+            else:
+                with perf_probes.stage("gif.health_write", "inline"):
+                    await record_gif_health_check(gif_id, "ok")
             if r2.gifs_available() and not content_hash:
-                asyncio.create_task(_promote_gif_to_r2(gif_id, guild_id, data))
+                _spawn_bg(_promote_gif_to_r2(gif_id, guild_id, data))
+            if use_prefetch:
+                _spawn_bg(_prefetch_next(guild_id))
             return discord.File(io.BytesIO(data), filename="purgito.gif")
 
         # Si no se obtuvieron bytes válidos, registrar el estado de salud tri-estado
+        perf_probes.count("gif.fetch_failed", "hash" if content_hash else "nohash")
         check_url = gif.get("media_url") or gif["url"]
-        status = await asyncio.to_thread(r2.check_gif_url_health, check_url, timeout)
+        status = await executors.run(
+            "r2", "gif.health_probe", r2.check_gif_url_health, check_url, timeout
+        )
         await record_gif_health_check(gif_id, status)
 
     return None

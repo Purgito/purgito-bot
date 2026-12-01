@@ -42,8 +42,11 @@ import contextvars
 import functools
 import logging
 import re
+import time
 
 import asyncpg
+
+import perf_probes
 
 log = logging.getLogger(__name__)
 
@@ -421,12 +424,25 @@ class TransactionLock(asyncio.Lock):
         super().__init__()
         self._get_database = get_database
         self._release_stack: list = []
+        # Paralela a _release_stack (None = sin sonda): sitio y hora de adquisición.
+        self._probe_stack: list = []
 
     async def __aenter__(self):
+        probe = "lock" in perf_probes._groups
+        if probe:
+            site = perf_probes.caller_name()
+            t_req = time.perf_counter()
         await super().__aenter__()
+        if probe:
+            t_locked = time.perf_counter()
+            perf_probes.observe("lock.wait", (t_locked - t_req) * 1000, site)
         try:
             database = self._get_database()
             conn = await database.pool.acquire(timeout=database.acquire_timeout)
+            if probe:
+                perf_probes.observe(
+                    "lock.pool_wait", (time.perf_counter() - t_locked) * 1000, site
+                )
             try:
                 tx = _Tx(conn)
                 await tx.begin()
@@ -440,10 +456,15 @@ class TransactionLock(asyncio.Lock):
             super().release()
             raise
         self._release_stack.append((database, conn, tx, _tx_state.set(tx)))
+        if probe:
+            self._probe_stack.append((site, time.perf_counter()))
+        else:
+            self._probe_stack.append(None)
         return self
 
     async def __aexit__(self, exc_type, exc, tb):
         database, conn, tx, tok_state = self._release_stack.pop()
+        probed = self._probe_stack.pop() if self._probe_stack else None
         try:
             async with tx.mutex:
                 if exc_type is not None:
@@ -452,7 +473,14 @@ class TransactionLock(asyncio.Lock):
                     except Exception:
                         log.exception("Fallo haciendo rollback bajo db_lock")
                 else:
+                    t_commit = time.perf_counter()
                     await tx.commit()
+                    if probed is not None:
+                        perf_probes.observe(
+                            "lock.commit",
+                            (time.perf_counter() - t_commit) * 1000,
+                            probed[0],
+                        )
         finally:
             tx.closed = True
             _tx_state.reset(tok_state)
@@ -460,4 +488,8 @@ class TransactionLock(asyncio.Lock):
                 await database.pool.release(conn)
             finally:
                 super().release()
+                if probed is not None:
+                    held = (time.perf_counter() - probed[1]) * 1000
+                    perf_probes.observe("lock.hold", held, probed[0])
+                    perf_probes.slow("lock.hold", held, 500.0, probed[0])
         return False

@@ -13,6 +13,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import generation
+import perf_probes
 import i18n
 from cogs.gifs import get_live_gif, save_gif_candidates
 from config import (
@@ -784,7 +785,8 @@ class Chat(commands.Cog):
             return
         _recent_message_ids[message.id] = True
         try:
-            await self._on_message_impl(message)
+            with perf_probes.stage("message.total"):
+                await self._on_message_impl(message)
         except Exception:
             _recent_message_ids.pop(message.id, None)
             raise
@@ -891,12 +893,13 @@ class Chat(commands.Cog):
             # Resuelto por canal: cada tunable puede tener override en
             # channel_settings (tab CHAT del dashboard); si no, cae al
             # default del servidor. Ver get_effective_chat_settings en db.py.
-            settings = await get_effective_chat_settings(
-                message.guild.id, message.channel.id
-            )
-            # Un canal ignorado no entra al corpus ni recibe reacciones, pero ya
-            # no corta la función: una mención directa merece respuesta (abajo).
-            ignored = await is_channel_ignored(message.guild.id, message.channel.id)
+            with perf_probes.stage("message.pre_reads"):
+                settings = await get_effective_chat_settings(
+                    message.guild.id, message.channel.id
+                )
+                # Un canal ignorado no entra al corpus ni recibe reacciones, pero ya
+                # no corta la función: una mención directa merece respuesta (abajo).
+                ignored = await is_channel_ignored(message.guild.id, message.channel.id)
             if not ignored:
                 is_nsfw = getattr(message.channel, "is_nsfw", lambda: False)()
                 # Allowlist positiva del corpus: el canal tiene que estar
@@ -904,9 +907,10 @@ class Chat(commands.Cog):
                 if not is_nsfw and await is_corpus_allowed(
                     message.guild.id, message.channel.id
                 ):
-                    status = await self._save_message_to_corpus(
-                        message.guild.id, message
-                    )
+                    with perf_probes.stage("message.learn_save"):
+                        status = await self._save_message_to_corpus(
+                            message.guild.id, message
+                        )
                     if status == "saved":
                         auto_generate = generation.note_message_for_auto_generate(
                             message.guild.id,
@@ -1000,12 +1004,13 @@ class Chat(commands.Cog):
                                     message.guild.id,
                                     e,
                                 )
-                    text, is_special = await generation.generate_response(
-                        message.guild.id,
-                        message.channel.id,
-                        special_phrase_probability=settings["frase_probability"],
-                        wait=False,
-                    )
+                    with perf_probes.stage("markov.response", "spontaneous"):
+                        text, is_special = await generation.generate_response(
+                            message.guild.id,
+                            message.channel.id,
+                            special_phrase_probability=settings["frase_probability"],
+                            wait=False,
+                        )
                     if text is not None:
                         if is_special:
                             final = await render_frase_template(
@@ -1098,11 +1103,12 @@ class Chat(commands.Cog):
                         e,
                     )
 
-        res = await generation.generate_response(
-            message.guild.id,
-            message.channel.id,
-            special_phrase_probability=settings["frase_probability"],
-        )
+        with perf_probes.stage("markov.response", "mention"):
+            res = await generation.generate_response(
+                message.guild.id,
+                message.channel.id,
+                special_phrase_probability=settings["frase_probability"],
+            )
         text, is_special = res
         if text is None:
             locale = await i18n.guild_locale(message.guild.id)

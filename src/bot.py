@@ -14,6 +14,8 @@ import discord
 from discord.ext import commands
 
 import config  # ejecuta load_dotenv() al importarse
+import executors
+import perf_probes
 import i18n
 import r2
 import privacy_guard
@@ -82,13 +84,16 @@ class PurgitoBot(commands.Bot):
             await self.load_extension(extension)
             log.info("Extensión cargada: %s", extension)
         await studio_runtime.start(self)
+        perf_probes.start_sampler()  # inerte salvo PERF_PROBES / archivo-interruptor
 
     async def close(self) -> None:
+        await perf_probes.stop_sampler()
         await studio_runtime.stop()
         await webapi.stop_web_server()
         log.info("Cerrando conexión a la base de datos...")
         await close_db()
         await super().close()
+        executors.shutdown()
         _mark_stopped()
         client = obs_monitor.get()
         if client is not None:

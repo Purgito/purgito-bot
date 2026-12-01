@@ -12,6 +12,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+import perf_probes
+
 from .model import FEATURES, RESULTS, SOURCES, TOKEN, Settings, duration_bucket, utcnow
 from .store import Store
 
@@ -377,7 +379,8 @@ async def stop():
 @contextmanager
 def measure_delivery(guild_id, feature, *, source="delivery"):
     collector = _current
-    if not collector:
+    probing = "deliver" in perf_probes._groups
+    if not collector and not probing:
         yield
         return
     start = time.perf_counter()
@@ -393,10 +396,21 @@ def measure_delivery(guild_id, feature, *, source="delivery"):
         raise
     finally:
         if observed:
-            collector.record(
-                guild_id,
-                feature,
-                source=source,
-                result=result,
-                duration_ms=(time.perf_counter() - start) * 1000,
-            )
+            duration_ms = (time.perf_counter() - start) * 1000
+            if collector:
+                collector.record(
+                    guild_id,
+                    feature,
+                    source=source,
+                    result=result,
+                    duration_ms=duration_ms,
+                )
+            if probing:
+                # Misma medición que Studio (solo el envío a Discord) pero con
+                # cubetas finas para p50/p95/p99; sin ids de servidor.
+                perf_probes.observe(
+                    f"deliver.{feature}", duration_ms, f"{source}:{result}"
+                )
+                perf_probes.slow(
+                    "deliver.slow", duration_ms, 2500.0, f"{feature}:{source}"
+                )

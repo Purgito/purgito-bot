@@ -258,6 +258,29 @@ def image_key_from_url(url) -> str | None:
     return _key_from_url(IMAGES, url)
 
 
+def _client_config(config_cls):
+    """Config del cliente S3 de GIFs/imágenes. Por defecto IDÉNTICA a la de siempre
+    (`signature_version="s3v4"`, timeouts de botocore: 60 s de conexión y 60 s de
+    lectura, 5 reintentos legacy). Con R2_CONNECT_TIMEOUT / R2_READ_TIMEOUT /
+    R2_MAX_ATTEMPTS (opt-in) acota cuánto puede tardar un hilo atascado en R2, que
+    comparte pool con el resto del bot."""
+    kwargs: dict = {"signature_version": "s3v4"}
+    for env, key in (
+        ("R2_CONNECT_TIMEOUT", "connect_timeout"),
+        ("R2_READ_TIMEOUT", "read_timeout"),
+    ):
+        raw = os.environ.get(env, "").strip()
+        if raw:
+            try:
+                kwargs[key] = max(1.0, float(raw))
+            except ValueError:
+                pass
+    raw = os.environ.get("R2_MAX_ATTEMPTS", "").strip()
+    if raw.isdigit() and int(raw) >= 1:
+        kwargs["retries"] = {"max_attempts": int(raw), "mode": "standard"}
+    return config_cls(**kwargs)
+
+
 def get_client():
     """Cliente S3 compartido: mismas credenciales y endpoint para los tres
     buckets. No depende de ningún bucket -- qué bucket se usa lo decide cada
@@ -278,7 +301,7 @@ def get_client():
                     endpoint_url=endpoint,
                     aws_access_key_id=key_id,
                     aws_secret_access_key=secret,
-                    config=Config(signature_version="s3v4"),
+                    config=_client_config(Config),
                     region_name="auto",
                 )
             except Exception:

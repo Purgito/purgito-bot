@@ -38,7 +38,7 @@ se sacaron una vez por error y reintrodujeron el bug reportado ("!gif" pide
 un video aunque el mensaje tenga uno a la vista).
 """
 
-import asyncio
+import executors
 import io
 import logging
 import os
@@ -429,7 +429,7 @@ async def _fetch_media_bytes(
             log.debug("No se pudo bajar medio para !gif: %s", url, exc_info=True)
             return None
 
-    return await asyncio.to_thread(_download)
+    return await executors.run("media", "media.process", _download)
 
 
 async def _resolve_component_media_bytes(
@@ -576,7 +576,9 @@ async def _as_gif_bytes(data: bytes) -> bytes | None:
     if is_valid_image(data):
         return None
     try:
-        return await asyncio.to_thread(
+        return await executors.run(
+            "media",
+            "media.process",
             video_filters.convert_video_to_gif,
             data,
             GIF_MAX_DURATION_SECONDS,
@@ -701,8 +703,12 @@ async def _resolve_social_video_bytes(
 
     for social_url in social_urls:
         try:
-            path, is_sensitive = await asyncio.to_thread(
-                download_mod._download_video, social_url, MAX_GIF_SOURCE_VIDEO_BYTES
+            path, is_sensitive = await executors.run(
+                "media",
+                "media.process",
+                download_mod._download_video,
+                social_url,
+                MAX_GIF_SOURCE_VIDEO_BYTES,
             )
         except download_mod.DownloadTooLarge as e:
             raise SourceTooLarge(e.max_bytes) from e
@@ -880,8 +886,13 @@ class ImageFx(commands.Cog):
                 await ctx.reply(t("imagefx.invalid_gif", locale))
                 return
             try:
-                result = await asyncio.to_thread(
-                    image_filters.apply_per_frame, fn, data, *args
+                result = await executors.run(
+                    "media",
+                    "media.process",
+                    image_filters.apply_per_frame,
+                    fn,
+                    data,
+                    *args,
                 )
             except Exception:
                 log.exception(
@@ -899,7 +910,7 @@ class ImageFx(commands.Cog):
             return
 
         try:
-            result = await asyncio.to_thread(fn, data, *args)
+            result = await executors.run("media", "media.process", fn, data, *args)
         except Exception:
             log.exception("Error aplicando filtro de imagen (%s)", fn.__name__)
             await ctx.reply(t("general.error.generic", locale))
@@ -946,7 +957,7 @@ class ImageFx(commands.Cog):
             return
 
         try:
-            result = await asyncio.to_thread(fn, data, *args)
+            result = await executors.run("media", "media.process", fn, data, *args)
         except Exception:
             log.exception("Error aplicando filtro de GIF (%s)", fn.__name__)
             await ctx.reply(t("general.error.generic", locale))
@@ -1147,8 +1158,8 @@ class ImageFx(commands.Cog):
                     await ctx.reply(t("imagefx.invalid_image", locale))
                     return
                 try:
-                    result = await asyncio.to_thread(
-                        image_filters.image_to_gif, image_data
+                    result = await executors.run(
+                        "media", "media.process", image_filters.image_to_gif, image_data
                     )
                 except Exception:
                     log.exception("Error convirtiendo imagen a GIF en !gif")
@@ -1166,7 +1177,9 @@ class ImageFx(commands.Cog):
 
         if is_valid_image(data):
             try:
-                result = await asyncio.to_thread(image_filters.image_to_gif, data)
+                result = await executors.run(
+                    "media", "media.process", image_filters.image_to_gif, data
+                )
             except Exception:
                 log.exception("Error convirtiendo imagen a GIF en !gif")
                 await ctx.reply(t("general.error.generic", locale))
@@ -1180,7 +1193,9 @@ class ImageFx(commands.Cog):
             max_output = min(IMAGEFX_MAX_BYTES, ctx.guild.filesize_limit)
 
             try:
-                result = await asyncio.to_thread(
+                result = await executors.run(
+                    "media",
+                    "media.process",
                     video_filters.convert_video_to_gif,
                     data,
                     GIF_MAX_DURATION_SECONDS,

@@ -459,3 +459,25 @@ def test_sesion_revocada_emite_evento(monkeypatch):
         e for e in events.recent_events() if e["event_type"] == "auth.session_revoked"
     )
     assert ev["user_id"] == "9"
+
+
+def test_metrics_refresca_purgito_ready_sin_que_nadie_consulte_health_ready(_clean):
+    """Regresión: purgito_ready se quedaba en 0 en /metrics hasta que alguien pedía
+    /health/ready; ahora /metrics lo calcula (cacheado)."""
+    metrics.READY.set(0)
+
+    async def go(c):
+        r = await c.get("/metrics", headers=AUTH)
+        return await r.text()
+
+    assert "purgito_ready 1.0" in _run(go)
+
+    metrics.READY.set(1)
+    runtime.reset_readiness_cache()
+    _clean["ping"] = False
+
+    async def go2(c):
+        r = await c.get("/metrics", headers=AUTH)
+        return await r.text()
+
+    assert "purgito_ready 0.0" in _run(go2)

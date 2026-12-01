@@ -15,6 +15,8 @@ import time
 import regex
 
 import config
+import executors
+import perf_probes
 from db import (
     delete_user_data,
     get_corpus_messages,
@@ -220,6 +222,7 @@ def note_corpus_insert(guild_id: int, channel_id: int) -> None:
     if n >= 50:
         _corpus_insert_counter[key] = 0
         _markov_cache.pop(guild_id, None)
+        perf_probes.count("markov.cache", "invalidated_by_inserts")
         _spawn(trim_corpus_if_needed(guild_id, channel_id))
     else:
         _corpus_insert_counter[key] = n
@@ -316,10 +319,12 @@ class MarkovConcurrencyLimiter:
     async def slot(self, *, wait: bool = False):
         if not wait:
             if not self.try_acquire():
+                perf_probes.count("markov.slot", "denied")
                 yield False
                 return
         else:
-            await self.acquire()
+            with perf_probes.stage("markov.slot_wait"):
+                await self.acquire()
         try:
             yield True
         finally:
@@ -419,9 +424,14 @@ async def forget_user(author_id: int) -> dict:
 async def build_markov_model(guild_id: int) -> SimpleMarkov | None:
     cached = _markov_cache.get(guild_id)
     if cached is not None:
+        perf_probes.count("markov.cache", "hit")
         return cached
+    perf_probes.count("markov.cache", "miss")
 
-    corpus = await get_corpus_messages(guild_id, limit=config.MARKOV_TRAINING_MESSAGES)
+    with perf_probes.stage("markov.sample_sql"):
+        corpus = await get_corpus_messages(
+            guild_id, limit=config.MARKOV_TRAINING_MESSAGES
+        )
     if len(corpus) < 50:
         return None
 
@@ -434,7 +444,7 @@ async def build_markov_model(guild_id: int) -> SimpleMarkov | None:
         return m
 
     try:
-        model = await asyncio.to_thread(build)
+        model = await executors.run(None, "markov.build", build)
     except Exception:
         log.exception("Error construyendo modelo Markov para guild %s", guild_id)
         return None
@@ -456,7 +466,9 @@ async def generate_markov_reply(guild_id: int, *, wait: bool = True) -> str | No
             return None
 
         try:
-            sentence = await asyncio.to_thread(
+            sentence = await executors.run(
+                None,
+                "markov.generate",
                 model.generate,
                 max_words=20,
                 max_attempts=5,
@@ -480,8 +492,13 @@ async def generate_markov_word(guild_id: int, *, wait: bool = True) -> str | Non
         if not model or model.is_empty:
             return None
         try:
-            word = await asyncio.to_thread(
-                model.generate, max_words=1, max_attempts=5, min_words=1
+            word = await executors.run(
+                None,
+                "markov.generate",
+                model.generate,
+                max_words=1,
+                max_attempts=5,
+                min_words=1,
             )
         except Exception:
             log.exception("Error generando palabra Markov para guild %s", guild_id)
@@ -515,7 +532,7 @@ async def generate_markov_for_user(
                 return m
 
             try:
-                model = await asyncio.to_thread(build)
+                model = await executors.run(None, "markov.build_user", build)
             except Exception:
                 log.exception(
                     "Error construyendo modelo Markov para usuario %s", author_id
@@ -524,7 +541,9 @@ async def generate_markov_for_user(
             _user_markov_cache[key] = model
 
         try:
-            sentence = await asyncio.to_thread(
+            sentence = await executors.run(
+                None,
+                "markov.generate",
                 model.generate,
                 max_words=20,
                 max_attempts=5,
@@ -570,7 +589,7 @@ async def generate_markov_for_users(
             return m
 
         try:
-            model = await asyncio.to_thread(build)
+            model = await executors.run(None, "markov.build_user", build)
         except Exception:
             log.exception(
                 "Error construyendo modelo Markov mezclado para usuarios %s",
@@ -579,7 +598,9 @@ async def generate_markov_for_users(
             return None
 
         try:
-            sentence = await asyncio.to_thread(
+            sentence = await executors.run(
+                None,
+                "markov.generate",
                 model.generate,
                 max_words=20,
                 max_attempts=5,

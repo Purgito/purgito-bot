@@ -1141,10 +1141,15 @@ async def _api_metrics(request: web.Request) -> web.Response:
     from observability import service_state
 
     engine = obs_rules.get()
+    # `purgito_ready` solo se actualizaba al consultar /health/ready o /health/details:
+    # sin nadie sondeando eso, /metrics mostraba 0 (el valor inicial) con el bot sano.
+    # readiness() está cacheada 5 s y hace un SELECT 1 con timeout de 2 s.
+    ready = await obs_runtime.readiness(request.app["bot"], _db_ping)
     obs_metrics.refresh_gauges(
         bot=request.app["bot"],
         state=service_state.get(),
         alerts_open=engine.store.open_count() if engine else 0,
+        ready=ready["ready"],
     )
     body, content_type = obs_metrics.render()
     return web.Response(body=body, headers={"Content-Type": content_type})
