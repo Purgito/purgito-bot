@@ -17,6 +17,7 @@ import discord
 from config import LANDING_URL, env_int
 from db import CORPUS_RETENTION_MIN_DAYS, add_corpus_channel, log_audit
 from i18n import t
+from utils import SafeView
 
 # Cambia si cambia el texto del aviso: el dashboard debe enviar esta misma versión y el registro la conserva.
 NOTICE_VERSION = "2026-11-07"
@@ -65,7 +66,7 @@ def build_notice_embed(locale: str, channel_ids: list[int]) -> discord.Embed:
     )
 
 
-class LearningConfirmView(discord.ui.View):
+class LearningConfirmView(SafeView):
     """Reemplaza temporalmente el panel: confirmar activa los canales y vuelve al panel; cancelar solo vuelve."""
 
     def __init__(self, host, channel_ids: list[int], source: str):
