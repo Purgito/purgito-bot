@@ -21,7 +21,7 @@ que puede traer texto del usuario).
 
 | Evento | Severidad | Dónde | Campos útiles |
 |---|---|---|---|
-| `auth.login_failure` | warning | `_auth_callback` | `reason` ∈ `oauth_state_invalid`, `token_exchange_failed`, `discord_user_fetch_failed`, `discord_guilds_fetch_failed`, `discord_api_unreachable`, `no_manageable_guilds`; `source_id`, `http_status` |
+| `auth.login_failure` | warning | `_auth_callback` | `reason` ∈ `oauth_state_invalid`, `token_exchange_failed`, `discord_user_fetch_failed`, `discord_guilds_fetch_failed`, `discord_api_unreachable` (`no_manageable_guilds` ya no se emite: cualquier cuenta inicia sesión, ver docs/PRIVACY_CENTER.md); `source_id`, `http_status` |
 | `auth.login_success` | info | `_auth_callback` | `user_id` |
 | `auth.logout` | info | `_auth_logout` | `user_id` |
 | `auth.session_revoked` | warning | `_session_logged_in` (se usó un `sid` ya revocado) | `user_id` |

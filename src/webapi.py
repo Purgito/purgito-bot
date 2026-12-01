@@ -703,6 +703,19 @@ async def _session_logged_in(session) -> bool:
     return True
 
 
+def _can_administer(session) -> bool:
+    """True si la sesión puede usar los paneles de administración de servidores.
+
+    Autenticar (¿quién eres?) y autorizar la administración (¿gestionas algún
+    servidor?) son cosas distintas: cualquier cuenta de Discord inicia sesión para
+    usar el Centro de Privacidad (/api/me/privacy*), pero solo quien administraba
+    algún servidor al iniciar sesión (`can_manage`, fijado en _auth_callback) llega
+    a los paneles, a los datos de Premium y a las rutas de servidor. Las sesiones
+    anteriores a este campo ya habían pasado ese filtro, por eso el valor por
+    defecto es True."""
+    return session.get("can_manage", True) is not False
+
+
 async def _note_permission_denied(
     request: web.Request, guild_id: int | None, reason: str
 ) -> None:
@@ -745,6 +758,9 @@ def guild_api(handler):
         session = await get_session(request)
         if not await _session_logged_in(session):
             return web.json_response({"error": "no autenticado"}, status=401)
+        if not _can_administer(session):
+            await _note_permission_denied(request, None, "not_admin_session")
+            return web.json_response({"error": "acceso denegado"}, status=403)
         try:
             guild_id = int(request.match_info["guild_id"])
         except (KeyError, ValueError):
@@ -815,6 +831,8 @@ async def check_guild_manager_access(
     session = await get_session(request)
     if not await _session_logged_in(session):
         return web.json_response({"error": "no autenticado"}, status=401)
+    if not _can_administer(session):
+        return denied
 
     bot_guild = _bot_guild(request, guild_id)
     if bot_guild is None:
@@ -867,6 +885,9 @@ def guild_api_manager(handler):
         session = await get_session(request)
         if not await _session_logged_in(session):
             return web.json_response({"error": "no autenticado"}, status=401)
+        if not _can_administer(session):
+            await _note_permission_denied(request, None, "not_admin_session")
+            return web.json_response({"error": "acceso denegado"}, status=403)
         try:
             guild_id = int(request.match_info["guild_id"])
         except (KeyError, ValueError):
@@ -1404,6 +1425,9 @@ async def _api_me_guilds(request: web.Request) -> web.Response:
     session = await get_session(request)
     if not await _session_logged_in(session):
         return web.json_response({"error": "no autenticado"}, status=401)
+    if not _can_administer(session):
+        # Cuenta sin servidores que administrar: no es un error, solo no hay nada.
+        return web.json_response({"configured": [], "available": []})
     manage = await _fetch_manage_guilds(
         request, force=request.query.get("refresh") == "1"
     )
@@ -6212,12 +6236,13 @@ async def _auth_callback(request: web.Request) -> web.StreamResponse:
         _login_failed(request, "discord_api_unreachable")
         raise web.HTTPFound("/auth/error")
 
+    # Autenticación ≠ autorización: cualquier cuenta de Discord inicia sesión (el Centro
+    # de Privacidad es para toda persona cuyos datos pueda tratar Purgito). Quién puede
+    # administrar servidores lo decide `can_manage`; no se concede ningún permiso nuevo.
     manage = _filter_manage_guilds(user_guilds)
-    if not manage:
-        _login_failed(request, "no_manageable_guilds", user_id=user.get("id"))
-        raise web.HTTPFound("/auth/error?reason=no_guilds")
 
     session["user_id"] = user["id"]
+    session["can_manage"] = bool(manage)
     session["username"] = user.get("global_name") or user.get("username") or "admin"
     session["avatar_url"] = _avatar_url(user)
     session["email"] = user.get("email") or ""
@@ -6232,7 +6257,14 @@ async def _auth_callback(request: web.Request) -> web.StreamResponse:
     # Si llegó desde el selector de Premium o una página previa, vuelve a su destino con
     # el idioma preservado. Cualquier otro login vuelve a /perfil/servidores.
     obs_hooks.security("auth.login_success", user_id=user["id"], result="ok")
-    raise web.HTTPFound(session.pop("auth_return_to", "/es/perfil/servidores"))
+    return_to = session.pop("auth_return_to", "/es/perfil/servidores")
+    if not manage and "/perfil/privacidad" not in return_to:
+        # Sin servidores que administrar, lo único útil es el Centro de Privacidad.
+        lang = return_to.split("/")[1] if return_to.startswith("/") else "es"
+        if lang not in ("es", "en", "ru", "ja", "de"):
+            lang = "es"
+        return_to = f"/{lang}/perfil/privacidad"
+    raise web.HTTPFound(return_to)
 
 
 async def _revoke_discord_token(request: web.Request, access_token: str) -> None:
@@ -6624,6 +6656,8 @@ async def _api_me_billing(request: web.Request) -> web.Response:
     session = await get_session(request)
     if not await _session_logged_in(session):
         return web.json_response({"error": "no autenticado"}, status=401)
+    if not _can_administer(session):
+        return web.json_response({"error": "acceso denegado"}, status=403)
     rows = await list_premium_subscriptions_by_purchaser(str(session["user_id"]))
     bot = request.app["bot"]
     subscriptions = [
@@ -6654,6 +6688,8 @@ async def _api_me_billing_portal(request: web.Request) -> web.Response:
     session = await get_session(request)
     if not await _session_logged_in(session):
         return web.json_response({"error": "no autenticado"}, status=401)
+    if not _can_administer(session):
+        return web.json_response({"error": "acceso denegado"}, status=403)
     if _polar is None:
         return web.json_response({"error": "pagos no disponibles"}, status=502)
     data = await _json_body(request)

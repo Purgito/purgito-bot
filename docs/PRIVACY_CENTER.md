@@ -18,6 +18,8 @@ nuevo: la API está lista para que `landing/` la consuma cuando se diseñe.
 
 Todos los endpoints actúan solo sobre la persona de la sesión; ninguno acepta un `user_id`.
 
+**Quién puede entrar:** cualquier cuenta de Discord, administre o no un servidor (el login se separa de la autorización). La sesión lleva `can_manage` (¿gestionaba algún servidor al iniciar sesión?): sin él, los paneles de servidor, `/api/me/guilds` (lista vacía) y `/api/me/billing*` siguen cerrados, y el login termina en `/<idioma>/perfil/privacidad`. El Centro está enlazado en el menú **Recursos** de la web.
+
 **Los comandos de Discord `/borrar_mis_datos`, `/mis_datos` y `/privacidad` se retiraron (2026-11):** el Centro (https://purgito.app/privacidad, con Discord OAuth2) es la única interfaz de autoservicio. El cog `Privacy` solo conserva el trabajador de fondo. Contacto alternativo para quien no pueda iniciar sesión: contacto@purgito.app.
 
 **Procedimiento de las solicitudes de derechos (Ley 21.719 art. 11, ver `docs/LEY_21719.md`):** acuse de recibo inmediato en el Centro (`receipt`); por correo (contacto@purgito.app) se acusa recibo el mismo día hábil y se registra la solicitud con el formulario. Responder por escrito dentro del plazo (30 días corridos; 2 días para el bloqueo temporal) con `privacy_inbox.py answer ID --text-file respuesta.txt` (guarda texto y fecha; la persona la ve en el Centro; si dio un correo, enviarla también ahí; el correo se borra al contestar). Para denegar: `--deny` (la respuesta debe fundar la causa; se añade el aviso de los 30 días hábiles para reclamar ante la Agencia).
