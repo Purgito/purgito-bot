@@ -1,0 +1,10 @@
+# Cada 5 minutos (ventana máxima de pérdida del registro externo: 5 min; antes 1 h). NO se habilita al instalar.
+[Unit]
+Description=Exportación horaria del registro de eliminaciones de Purgito
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

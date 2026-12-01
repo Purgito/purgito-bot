@@ -1,7 +1,7 @@
 # Purgito
 
 Bot de Discord (Python + discord.py) con panel web. Aprende el estilo de
-chat de cada servidor (cadenas de Markov), genera memes, guarda GIFs y avisa
+chat de cada servidor (cadenas de Markov), guarda GIFs y avisa
 de videos nuevos de YouTube.
 
 ## Stack
@@ -42,11 +42,12 @@ ruff format --check .
 .venv/bin/python landing/build_docs.py
 .venv/bin/python landing/build_docs.py --check
 
-# Tests de JS de la landing (selector de idioma, dashboard, historial) -- solo
+# Tests de JS de la landing (selector de idioma, dashboard, historial, Centro de Privacidad) -- solo
 # necesitan Node; corren en CI (job landing-js).
 node landing/test_lang.mjs
 node landing/test_dash.mjs
 node landing/test_historial.mjs
+node landing/test_privacy.mjs
 
 # Scripts de deploy: shellcheck + self-check de backup/restauración (corren en
 # CI, job scripts). Necesitan TEST_DATABASE_URL y los clientes de PostgreSQL (pg_dump/pg_restore).
@@ -59,7 +60,7 @@ desde `tests/`.
 
 ## Directorios clave
 
-- `src/cogs/` — comandos y features del bot (chat, gifs, memes, youtube,
+- `src/cogs/` — comandos y features del bot (chat, gifs, youtube,
   rss, premium, anuncios, layout_buttons)
 - `src/webapi.py` — API JSON; ver zonas protegidas abajo
 - `src/observability/` — eventos estructurados, redacción de secretos, heartbeat,
@@ -156,7 +157,7 @@ Tres archivos, con reglas distintas:
   en pares `_FREE` / `_PREMIUM`: `MAX_CORPUS_MESSAGES_PER_GUILD_*`,
   `MAX_CORPUS_MESSAGES_PER_GUILD_TOTAL_*`,
   `MAX_USER_CORPUS_MESSAGES_PER_GUILD_*`, `MAX_GIFS_PER_GUILD_*`,
-  `MAX_IMAGES_PER_GUILD_*`, `MAX_ANNOUNCEMENTS_PER_GUILD_*`,
+  `MAX_ANNOUNCEMENTS_PER_GUILD_*`,
   `MAX_EMBED_TEMPLATES_PER_GUILD_*`. También viven acá `REFEED_*`,
   `MARKOV_TRAINING_MESSAGES`, `USER_MARKOV_TRAINING_MESSAGES`,
   `GUILD_DATA_RETENTION_DAYS` y `AUDIT_LOG_RETENTION_DAYS`. Sin par: `MAX_GIF_DOWNLOAD_BYTES`,
@@ -285,10 +286,12 @@ La config de nginx vive FUERA de este repo, en
 Ubuntu/Debian cargan `conf.d/*.conf` por default, sin `sites-enabled`). Un
 solo server block cubre `purgito.app` + `www.purgito.app` y distingue **por
 ruta**: `/auth/*`, `/api/*`, `/webhooks/*` y `/health` proxean a esta app en
-el puerto 8080; todo lo demás sale estático de `/var/www/purgito-landing`
-(symlink a `landing/` dentro del clon real — no una copia separada: un
-`git pull` alcanza para publicar cambios de la landing, sin paso de sync
-aparte). Cloudflare está delante de todo — si algo
+el puerto 8080; todo lo demás sale estático de `/var/www/purgito/current`
+(symlink a un **release** publicado en `/var/www/purgito/releases/`). El checkout
+**ya no se sirve**: un `git pull`, `build_docs.py` o editar `landing/` NO cambian la
+web. Para publicar: `sudo deploy/publish_landing.sh publish --ref HEAD --yes`
+(solo lo commiteado; `rollback --yes` deshace; ver DEPLOY.md § Releases de la
+landing). Cloudflare está delante de todo — si algo
 "no cambia" después de un deploy, sospecha primero de caché antes de
 asumir que el código está mal.
 

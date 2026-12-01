@@ -17,7 +17,70 @@ un servidor de Discord, en lenguaje simple, vive en `docs/NOVEDADES.md`
 - Studio: un fallo puntual al descargar las claves públicas de Cloudflare Access dejaba a todo el mundo fuera 5 minutos (403 `keys-unavailable` y luego `kid`), porque el límite contra descargas forzadas también se aplicaba tras un error. Ahora la descarga se reintenta enseguida una vez y, si vuelve a fallar, a los 10 s; si ya había claves, una renovación fallida sigue usando las anteriores hasta 24 h; las claves se cargan al arrancar el panel, y se registra la causa del fallo. El límite de 5 minutos para `kid` desconocidos con claves válidas no cambia.
 - Studio: tras introducir el código de un solo uso de Cloudflare Access, el panel respondía 403 (y seguía así al recargar) porque la vuelta desde `<equipo>.cloudflareaccess.com` es una navegación entre sitios y el origen rechazaba todo `Sec-Fetch-Site: cross-site`, aun con un JWT válido. Ahora se admite solo la navegación de nivel superior que lee el documento (`GET`/`HEAD` a `/`, modo `navigate`, destino `document`); la validación del JWT, la lista de correos, la puerta de loopback/Host y las protecciones CSRF de las escrituras no cambian. Los rechazos registran método, ruta y cabeceras `Sec-Fetch-*` (nunca el token), y el rechazo de escrituras sin JSON/`X-Studio-Request` deja de ser silencioso.
 
+### Retención de mensajes a 30 días y aviso al activar el aprendizaje (2026-11-07)
+- `CORPUS_RETENTION_DAYS=30` (antes 180) para `corpus_messages` y `user_corpus`; el registro de remitentes de GIF conserva su plazo (`GIF_SENDER_RETENTION_DAYS=180`). Un único criterio (`db.corpus_cutoff`) para la purga diaria, el recuento previo (`db.count_expired_corpus`), el aprendizaje nuevo y la relectura del historial (`_save_message_to_corpus`, backfill). `scripts/corpus_retention.py` cuenta y purga de forma controlada (informe sin contenido).
+- Activar el aprendizaje de un canal exige confirmar un aviso (`src/learning_notice.py`): `/settings`, `/setup` y dashboard; la API rechaza `POST /settings/corpus` sin `confirm_learning` (409). La confirmación queda en `audit_log` (`corpus.add`, con versión del aviso y origen). No sustituye el consentimiento individual ni resuelve la base de licitud.
+- `prune-ledger` solo borra lo vencido por defecto; el adelgazamiento pasó a ser opt-in (`--thin` / `LEDGER_THIN=1`) por borrar miles de objetos de R2.
+- CI: `ruff format` en todo el repo, F811/F401 corregidos y `test_obs_events` reconoce los eventos `privacy.*`.
+
+### Despliegue seguro de la landing (2026-11-07)
+- `deploy/publish_landing.sh` (+ `publish_landing_test.sh`): releases en `/var/www/purgito/releases` y symlink `current`; nginx dejará de servir el árbol de trabajo (incidente del 2026-11-07: `build_docs.py` publicó textos aún no ciertos). `build_docs.py` se niega a escribir en el `landing/` que sirve nginx sin `--allow-live`.
+- `deploy/landing_hotfix.sh` + `docs/provisional/`: corrige solo `es/privacidad` y `en/privacy` en un staging aparte.
+- `docs/R2_REGLAS.md`: reglas exactas de Bucket Lock y Lifecycle; `tests/test_outage_compat.py`: dumps, registro y lápidas tras apagones largos.
+
+### Cierre de privacidad (2026-11-07)
+- `scripts/scrub_oauth_logs.py`: sanea los valores de `code`/`state`/tokens en logs históricos (ensayo por defecto, sin `.bak`, informe sin valores).
+- `backup_db.sh`: tope de edad para las copias locales (≥ 13 días se eliminan tras una copia nueva y completa).
+- `deploy/verify_privacy_release.sh` (solo lectura) y `docs/DESPLIEGUE_PRIVACIDAD.md`: despliegue coordinado; `docs/LEGITIMIDAD_APRENDIZAJE.md`: análisis de la base de licitud.
+- Lifecycle recomendado: 13 d en `gen2/purgito-`, 14 d en `gen2/ledger/` (R2 borra «típicamente dentro de las 24 h»).
+
+### Retención de logs y registro de nginx (2026-11-07)
+- `logging_setup.RetainedFileHandler`: `bot.log`, `events.jsonl` y `security.jsonl` rotan a medianoche UTC o a 5 MB y borran segmentos de más de `LOG_RETENTION_DAYS` (30, en `limits.env`); al arrancar se recortan los logs heredados. Motivo: llevan `source_id`, un HMAC derivado de la IP, que no tenía plazo en días.
+- `QueryStringFilter` quita la query string del access log de aiohttp (el callback OAuth dejaba `code=` en `bot.log`).
+- `deploy/nginx-logging.conf`: formato `purgito` sin query ni Referer para el `access_log` de nginx (ver DEPLOY.md § Logs de nginx).
+- Poda: `prune_plan_gfs(grace_days=1)` evita que un domingo de casi 14 días llegue a vivir 15; `reapply_deletions.py` se niega a reconciliar una base más de 15 días anterior al registro (la vida de una lápida) salvo `--aceptar-registro-antiguo`.
+
+### Backups (2026-11-07)
+- `prune-ledger` adelgaza `gen2/ledger/` (3 últimas + todas las de 6 h + 1 por hora hasta 48 h + 1 por día hasta 15 días; `--max-delete 300` por pasada). El tope de 15 días y la restauración con `reapply_deletions.py --ledger` no cambian.
+- `backup_db.sh`: guardas opcionales (`BACKUP_REQUIRE_GUARD=1`, activas en `purgito-backup.service`): `flock`, 12 h mínimas entre copias completas, rastro de origen/motivo; `deploy/backup_now.sh` para copias manuales con motivo. `SuccessExitStatus=75` en el servicio.
+- Nueva `purgito-vault-watch` (`.service`/`.timer`, sin dependencias de la bóveda): falla si `/srv/purgito` no está montada. `backup_check.sh`: umbral de 26 h (antes 36).
+- Pruebas: `deploy/backup_guard_test.sh` (sin PostgreSQL ni R2) y pruebas del adelgazamiento con un S3 simulado.
+
+### Privacidad (Fase 2, 2026-11)
+- Los comandos `/borrar_mis_datos`, `/mis_datos` y `/privacidad` se retiran: el Centro de Privacidad (https://purgito.app/privacidad) es la única interfaz de autoservicio. Nuevo formulario de «otros derechos» (`privacy_rights_requests`, `POST /api/me/privacy/rights`, plazo interno 30 días), bandeja del operador `scripts/privacy_inbox.py` y contacto alternativo.
+- `corpus_messages.author_id`: cada mensaje nuevo lleva su autor y se borra al atender una eliminación; `scripts/migrate_corpus_authors.py` atribuye los heredados por el vínculo exacto con `user_corpus` y elimina los que no se pueden atribuir.
+- GIFs: se retiran al borrar el mensaje, el canal o los datos de la persona cuando no queda otro remitente independiente (referencias de R2 respetadas); no se capturan de canales NSFW ni restringidos.
+- Políticas ES/EN reescritas; `docs/DISCORD_INTENTS.md` con la justificación de intents.
+
+
+### Security
+- Centro de Privacidad (backend): `privacy_requests` (cola persistente de solicitudes de eliminación, plazo de 7 días, reintentos con espera creciente, arrendamiento que sobrevive a caídas) y `privacy_request_log` (solo-añadir, encadenado por hash, sin ids de persona; `privacy_requests.verify_log`). API: `GET /api/me/privacy`, `PUT /api/me/privacy/exclusion`, `POST /api/me/privacy/requests`, `GET /api/me/privacy/export`. Trabajador cada 60 s en `cogs/privacy.py`.
+- Exclusión global: fila `excluded_users.guild_id = 0` (`db.GLOBAL_EXCLUSION_GUILD_ID`), comando `/privacidad`; `save_corpus_and_user_message` la comprueba como última barrera.
+- `delete_user_data` borra además `gif_senders`, `member_boost_records` y `frases_especiales`; `db.build_user_export`/`export_payload` alimentan `/mis_datos` y la API.
+- Registro externo de eliminaciones: nuevo registro `deletion_request` (solicitudes abiertas); `reapply_deletions.py` las recrea y ahora EXIGE `--ledger` (o `--sin-registro`).
+- Avisos por Gmail (`privacy_alerts.py`, `deploy/set_privacy_alert_credentials.sh`) para solicitudes fallidas, próximas a vencer y vencidas; sin credenciales el aviso queda pendiente.
+- Se retiran el sistema de memes y la integración con Groq (sin tocar las tablas).
+- Pestaña Privacidad en el perfil (`/es/perfil/privacidad`, `/en/perfil/privacidad`; `perfil.js`, `core/privacy.js`, `test_privacy.mjs` en CI): exclusión global, descarga de datos y solicitud de eliminación con su estado.
+- Lápidas de mensajes sueltos y canales (`deleted_message_tombstones`, `deleted_channel_tombstones`) en el registro externo, con tope de 100 000 y marca `truncated`; `reapply_deletions.py --aceptar-truncado`.
+- `log_anchor` en cada instantánea del registro externo + `scripts/verify_privacy_log.py` (detecta una cadena reescrita entera); `privacy_requests.complete/fail` con token de intento (un trabajador retrasado no pisa al que retomó).
+- Seudonimización (no borrado) de `audit_log`, `scheduled_announcements.created_by` y `frases_especiales` al pedir la eliminación; `/mis_datos` y la API los exportan con ids ajenos enmascarados.
+- `deploy/check_encryption_at_rest.sh` y `docs/CIFRADO_EN_REPOSO.md` (cifrado en reposo sigue ABIERTO).
+- Cifrado en reposo: `deploy/purgito-vault.sh` (volumen LUKS2 en archivo, binds sobre PostgreSQL/WAL, secretos, datos y copias; swap con clave aleatoria; journald volátil sin reenvío a syslog; `open/close/enroll/wipe-*`); el comprobador cubre WAL, logs, syslog, volcados, restos bajo montajes y la clave provisional.
+- Retención: `CORPUS_RETENTION_DAYS=180` (`db.purge_expired_corpus`, diaria, por lotes); índices por `created_at`.
+- Restauración segura: `privacy_guard` (el bot no arranca con una base restaurada sin reconciliar), registro externo cada 5 min, frescura y orden exigidos en `reapply_deletions.py`, cortes por servidor en lugar de truncar.
+- Backups: token de R2 propio (`R2_BACKUP_ACCESS_KEY_ID`/`R2_BACKUP_SECRET_ACCESS_KEY`, `r2.get_backup_client`) sin fallback al de imágenes/GIFs; `delete_backup_sync` solo acepta keys `purgito-*`, `bot-*` y `ledger/*` sin `..`.
+- Registro de eliminaciones fuera de la base: `purged_guild_tombstones` (lápida de servidores purgados, 15 días), `src/privacy_ledger.py`, `scripts/export_privacy_ledger.py` + `deploy/export_ledger.sh` (instantánea cifrada con age en `ledger/` de R2, ids y fechas) y `reapply_deletions.py --ledger` (funde el registro, purga servidores, restaura exclusiones sin quitar ninguna).
+
+### Changed (backups)
+- Poda compatible con Bucket Lock: `prune-gfs --min-age-days` (default 6, `R2_MIN_AGE_DAYS`) no propone borrar nada más joven que el bloqueo; sin él, un backup manual el mismo día que el del timer provocaba errores 409 en cada pasada. Exportador del registro sin drivers de Python (usa `psql`), `r2_backup.py check --ledger`, `backup_check.sh` y `purgito-ledger`/`purgito-backup-check` (service + timer, sin habilitar); `set_backup_credentials.sh --webhook`.
+- Runner aislado de backups: usuario `purgito_backup`, código de root en `/opt/purgito-backup`, credenciales R2 de backups en `/etc/purgito/backup.env` (root:root 0600, `EnvironmentFile=`), rol PostgreSQL de solo lectura por socket `peer`, `purgito-backup.service`/`.timer` (el timer no se habilita al instalar). `deploy/install_backup_runner.sh`, `set_backup_credentials.sh`, `set_media_credentials.sh`, `backup_task.sh`; `r2_backup.py media-check`, `access-check --backup-only` y `head`; `backup_db.sh` acepta entorno libpq (sin `DATABASE_URL`) y `SKIP_PRUNE=1`.
+- `backup_db.sh`: guardia de espacio (`MIN_FREE_MB`, default 400, y `BACKUP_EST_MB`) antes del dump y antes de cifrar, y `nice` para pg_dump/age. `r2_backup.py access-check` (solo lectura) verifica que el token de backups y el de imágenes/GIFs están separados. `deploy/gen2_config.sh` cambia solo `BACKUP_AGE_RECIPIENTS` y `R2_BACKUP_PREFIX` del `.env`, con dry-run y `revert`.
+- Los backups nuevos usan el MISMO bucket `purgito-backups` bajo el prefijo de generación `gen2/` (`R2_BACKUP_PREFIX`, solo `gen<N>/` con N >= 2): `r2.py` lista, sube, baja y borra únicamente bajo ese prefijo (claves relativas validadas), de modo que ninguna poda ve ni toca la generación 1 de la raíz. `r2_backup.py preflight` (solo lectura) lo comprueba; `deploy/age-revoked-recipients.txt` + `src/backup_recipients.py` impiden cifrar con la clave age antigua.
+- Retención de backups separada: disco `KEEP_LAST=2`; R2 `prune-gfs` = 7 diarios + 2 domingos, nada de 14 días o más (`R2_KEEP_DAILY`, `R2_KEEP_WEEKLY`, `BACKUP_MAX_AGE_DAYS`). Cron diario. `r2_backup.py check` (frescura) y `prune-ledger`. Aviso por `BACKUP_ALERT_WEBHOOK` si `backup_db.sh` falla.
+- `docs/PRIVACY*.md` y `docs/POSTGRES.md` describen la cantidad, duración y eliminación reales de las copias, el registro de lápidas y la prueba de restauración en Windows.
+
 ### Removed
+- Sistema de memes y Groq: `cogs/memes.py` (`/momo`, `/meme`, trigger "purgito generar", reacción 🎯, `auto_meme_task`), `meme_generator.py`, `GROQ_API_KEY`/`GROQ_GUILD_COOLDOWN`/`MEME_MAX_BYTES`, la dependencia `groq`, el panel `/settings` → Memes, la categoría de ayuda, `MAX_IMAGES_PER_GUILD_*` y los textos asociados. `is_valid_image` pasa a `src/image_validation.py` (lo usan `imagefx` e `image_filters`). Las tablas `meme_schedule` y `corpus_images` siguen en el esquema y en `_GUILD_PURGE_TABLES` (su `DROP` es una migración posterior y separada, con backup verificado).
 - Avisos de arranque/apagado y de loops caídos al canal de Discord del proyecto: se eliminan `LIFECYCLE_ANNOUNCE_CHANNEL_ID`, `bot._send_lifecycle_notice` y `utils.notify_ops`. `lifecycle_state` se conserva porque alimenta `previous_shutdown` del monitor externo; los loops que fallan siguen dejando `log.critical`.
 
 ### Changed
@@ -43,6 +106,9 @@ un servidor de Discord, en lenguaje simple, vive en `docs/NOVEDADES.md`
 - `deploy/runbooks/purgito_runbooks.py`: runbooks allowlisted (diagnóstico de solo lectura + `restart_purgito` con confirmación), sin shell, con timeout y salida JSON.
 - `deploy/vector/vector.toml`: configuración del collector local → destino externo (validada con Vector 0.58.0; no instalado).
 - Dependencia nueva: `prometheus-client==0.25.0` (Apache-2.0 AND BSD-2-Clause). Variables nuevas: `OBSERVABILITY_TOKEN`, `PURGITO_ENV`.
+
+### Fixed
+- `!dl` con links de X/Twitter: yt-dlp responde "No video could be found in this tweet" incluso con tuits que sí tienen video, y eso cortaba el flujo antes del respaldo de cobalt; ahora en X se prueba cobalt también en ese caso. Un `tunnel` de cobalt con una imagen (tuit de fotos) deja de guardarse como `.mp4` y se trata como post sin video. Además, la instancia de cobalt no estaba desplegada en este servidor (`COBALT_API_URL` sin definir): se levantó con `~/cobalt/docker-compose.yml` según DEPLOY.md.
 
 ### Changed
 - Base de datos: SQLite → PostgreSQL 18 (asyncpg vía `src/pgdb.py`, esquema en `src/schema_pg.sql`), cutover del 2026-10-01. Guía en `docs/POSTGRES.md`. `data/bot.db` y su copia pre-cutover se conservan solo como rollback hasta el 2026-10-15.

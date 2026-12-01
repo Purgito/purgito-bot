@@ -15,9 +15,9 @@ from discord.ext import commands
 import generation
 import i18n
 from cogs.gifs import get_live_gif, save_gif_candidates
-from cogs.memes import is_meme_trigger
 from config import (
     BOT_TRIGGER_NAME,
+    env_int,
     REFEED_ALL_MAX_MESSAGES,
     REFEED_GUILD_COOLDOWN_SECONDS,
     REFEED_MAX_MESSAGES,
@@ -26,6 +26,7 @@ from config import (
 from tasks import get_task_manager
 from db import (
     DEFAULT_COMMAND_PREFIX,
+    corpus_cutoff,
     bump_counter,
     count_corpus_messages,
     count_user_messages,
@@ -160,7 +161,7 @@ _recent_message_ids: LRUDict = LRUDict(2048)
 # ThreadPoolExecutor default compartido por todo el proceso) y no tenían
 # ningún límite: a diferencia de una mención, ningún miembro necesita permiso
 # de admin para invocarlos, así que cualquiera podía spamearlos en loop.
-# Mismo patrón que _check_meme_cooldown en cogs/memes.py.
+# Mismo patrón que _FX_COOLDOWN_SECONDS en cogs/imagefx.py.
 _GENERATE_COOLDOWN_SECONDS = 10
 _generate_cooldowns: LRUDict = LRUDict(1024)
 
@@ -752,6 +753,12 @@ class Chat(commands.Cog):
         "duplicate" (ya estaba en el corpus, UNIQUE(guild_id, message_id))."""
         if await is_user_excluded_from_learning(guild_id, message.author.id):
             return "discarded"
+        # Retención: ni el aprendizaje nuevo ni la relectura del historial admiten mensajes que ya
+        # estarían vencidos (la purga diaria los borraría de inmediato).
+        if message.created_at.strftime("%Y-%m-%d %H:%M:%S") < corpus_cutoff(
+            env_int("CORPUS_RETENTION_DAYS", 30)
+        ):
+            return "discarded"
         cleaned = generation.clean_for_corpus(message.content or "")
         if cleaned is None:
             return "discarded"
@@ -798,9 +805,67 @@ class Chat(commands.Cog):
                     payload.message_id,
                 )
 
+    @commands.Cog.listener()
+    async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent):
+        """Un mensaje editado deja de estar en el corpus: la copia aprendida tiene el
+        texto viejo, que su autor ya retiró. No se reaprende la versión nueva."""
+        # MESSAGE_UPDATE también llega al resolverse un embed, sin cambio de texto.
+        if not payload.guild_id or "content" not in payload.data:
+            return
+        try:
+            res = await delete_message_from_corpus(
+                payload.guild_id, payload.message_id, include_gifs=False
+            )
+            if res.get("corpus_messages", 0) > 0 or res.get("user_corpus", 0) > 0:
+                generation.reset_guild_caches(payload.guild_id)
+        except Exception:
+            log.exception(
+                "Error al quitar un mensaje editado del corpus (guild %s, msg %s)",
+                payload.guild_id,
+                payload.message_id,
+            )
+
+    @commands.Cog.listener()
+    async def on_raw_bulk_message_delete(
+        self, payload: discord.RawBulkMessageDeleteEvent
+    ):
+        if not payload.guild_id:
+            return
+        removed = 0
+        for message_id in payload.message_ids:
+            try:
+                res = await delete_message_from_corpus(payload.guild_id, message_id)
+                removed += res.get("corpus_messages", 0) + res.get("user_corpus", 0)
+            except Exception:
+                log.exception(
+                    "Error en borrado masivo del corpus (guild %s, msg %s)",
+                    payload.guild_id,
+                    message_id,
+                )
+        if removed:
+            generation.reset_guild_caches(payload.guild_id)
+
+    async def _purge_channel_corpus(self, guild_id: int, channel_id: int) -> None:
+        try:
+            res = await delete_channel_corpus(guild_id, channel_id)
+            if res.get("corpus_messages", 0) > 0 or res.get("user_corpus", 0) > 0:
+                generation.reset_guild_caches(guild_id)
+        except Exception:
+            log.exception(
+                "Error al borrar el corpus de un canal eliminado (guild %s, canal %s)",
+                guild_id,
+                channel_id,
+            )
+
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel):
+        await self._purge_channel_corpus(channel.guild.id, channel.id)
+
+    @commands.Cog.listener()
+    async def on_raw_thread_delete(self, payload: discord.RawThreadDeleteEvent):
+        await self._purge_channel_corpus(payload.guild_id, payload.thread_id)
+
     async def _on_message_impl(self, message: discord.Message) -> None:
-        if is_meme_trigger(self.bot, message):
-            return  # lo maneja el cog de memes; no entra al corpus
         content = (message.content or "").strip()
         if content.startswith(OTHER_BOT_PREFIXES):
             return  # comando de prefijo (propio o de otro bot): ver OTHER_BOT_PREFIXES
@@ -811,7 +876,7 @@ class Chat(commands.Cog):
             )
         # Símbolo custom del guild (si difiere del default, ya cubierto arriba)
         # y el prefijo de palabra ("purgito dl ...", mismo BOT_TRIGGER_NAME que
-        # ya usa el trigger de texto de memes) -- ninguno de los dos es un
+        # usa para sus comandos de texto) -- ninguno de los dos es un
         # comando de bot.py, no un mensaje de charla real.
         if content.startswith(own_symbol_prefix) or content.lower().startswith(
             f"{BOT_TRIGGER_NAME} "
@@ -1669,6 +1734,7 @@ class Chat(commands.Cog):
         newest_seen = status["newest_message_id"] if status else None
         oldest = status["oldest_message_id"] if status else None
         complete = False
+        retention_cutoff = corpus_cutoff(env_int("CORPUS_RETENTION_DAYS", 30))
 
         while fetched < max_messages:
             before_obj = discord.Object(id=oldest) if oldest else None
@@ -1711,6 +1777,10 @@ class Chat(commands.Cog):
                     duplicate += 1
 
             oldest = batch[-1].id
+            if batch[-1].created_at.strftime("%Y-%m-%d %H:%M:%S") < retention_cutoff:
+                # Lo que sigue hacia atrás es más viejo que el plazo de retención: no se lee.
+                complete = True
+                break
 
         log.info(
             "_refeed_channel: %s (backfill) fetched=%d saved=%d gifs_saved=%d discarded=%d duplicate=%d complete=%s",

@@ -64,8 +64,7 @@ MAX_MENTION_RATE_LIMIT = 1000
 
 # Prefijo de símbolo por defecto (bot.py lo usa si el guild no tiene
 # settings.custom_prefix). El prefijo de palabra ("purgito ") no es
-# configurable por guild -- viene de config.BOT_TRIGGER_NAME, el mismo que ya
-# usa el trigger de texto de memes ("purgito generar").
+# configurable por guild -- viene de config.BOT_TRIGGER_NAME.
 DEFAULT_COMMAND_PREFIX = "!"
 MAX_CUSTOM_PREFIX_LENGTH = 10
 
@@ -124,7 +123,12 @@ with open(SCHEMA_PATH, encoding="utf-8") as _f:
 # ALTER TABLE para bases creadas con una versión vieja del esquema. Con
 # ADD COLUMN IF NOT EXISTS corren en cada arranque sin ruido. Vacío mientras el
 # esquema de arriba ya trae todas las columnas.
-_SCHEMA_UPGRADES: tuple[str, ...] = ()
+_SCHEMA_UPGRADES: tuple[str, ...] = (
+    "ALTER TABLE corpus_messages ADD COLUMN IF NOT EXISTS author_id BIGINT",
+    "CREATE INDEX IF NOT EXISTS idx_corpus_messages_author ON corpus_messages(guild_id, author_id)",
+    "ALTER TABLE privacy_rights_requests ADD COLUMN IF NOT EXISTS reply_email TEXT",
+    "ALTER TABLE privacy_rights_requests ADD COLUMN IF NOT EXISTS response_text TEXT",
+)
 
 
 def database_url() -> str:
@@ -519,12 +523,17 @@ async def save_corpus_and_user_message(
     text = (content or "").strip()
     if not text:
         return False, False
+    # Última barrera: aunque un llamador nuevo olvide comprobarlo, una persona excluida
+    # (en este servidor o globalmente con /privacidad) nunca entra al corpus.
+    if await is_user_excluded_from_learning(guild_id, author_id):
+        return False, False
 
     db = await get_db()
     async with _db_lock:
         cur1 = await db.execute(
-            "INSERT OR IGNORE INTO corpus_messages (guild_id, channel_id, message_id, content) VALUES (?, ?, ?, ?)",
-            (guild_id, channel_id, message_id, text),
+            "INSERT OR IGNORE INTO corpus_messages (guild_id, channel_id, message_id, content, author_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (guild_id, channel_id, message_id, text, author_id),
         )
         corpus_inserted = _was_inserted(cur1)
         cur2 = await db.execute(
@@ -536,7 +545,17 @@ async def save_corpus_and_user_message(
     return corpus_inserted, user_inserted
 
 
-async def delete_message_from_corpus(guild_id: int, message_id: int) -> dict:
+def _tombstone_window() -> tuple[str, str]:
+    """(ahora, caducidad) en el formato de texto de la base, para una lápida nueva."""
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(days=_tombstone_retention_days())
+    fmt = "%Y-%m-%d %H:%M:%S"
+    return now.strftime(fmt), expires.strftime(fmt)
+
+
+async def delete_message_from_corpus(
+    guild_id: int, message_id: int, *, include_gifs: bool = True
+) -> dict:
     """Borra un mensaje específico de corpus_messages y user_corpus al ser
     eliminado en Discord (on_raw_message_delete)."""
     db = await get_db()
@@ -549,8 +568,168 @@ async def delete_message_from_corpus(guild_id: int, message_id: int) -> dict:
             "DELETE FROM user_corpus WHERE guild_id=? AND message_id=?",
             (guild_id, message_id),
         )
+        if cur1.rowcount > 0 or cur2.rowcount > 0:
+            # Lápida en la MISMA transacción: un backup anterior no debe devolver este mensaje.
+            now, expires = _tombstone_window()
+            await db.execute(
+                "INSERT INTO deleted_message_tombstones (guild_id, message_id, deleted_at, expires_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, message_id) DO UPDATE SET "
+                "deleted_at=excluded.deleted_at, expires_at=excluded.expires_at",
+                (guild_id, message_id, now, expires),
+            )
         await db.commit()
-    return {"corpus_messages": cur1.rowcount, "user_corpus": cur2.rowcount}
+    gifs = (
+        await remove_gif_traces_of_message(guild_id, message_id)
+        if include_gifs
+        else {"senders": 0, "gifs_deleted": 0}
+    )
+    return {
+        "corpus_messages": cur1.rowcount,
+        "user_corpus": cur2.rowcount,
+        "gif_senders": gifs["senders"],
+        "gifs_deleted": gifs["gifs_deleted"],
+    }
+
+
+async def _remove_gif_senders(where: str, params: tuple) -> dict:
+    db = await get_db()
+    async with db.execute(
+        f"SELECT DISTINCT gif_id FROM gif_senders WHERE {where}", params
+    ) as cursor:
+        gif_ids = [r[0] for r in await cursor.fetchall()]
+    if not gif_ids:
+        return {"senders": 0, "gifs_deleted": 0}
+    async with _db_lock:
+        cur = await db.execute(f"DELETE FROM gif_senders WHERE {where}", params)
+        senders = max(cur.rowcount, 0)
+        await db.commit()
+    return {
+        "senders": senders,
+        "gifs_deleted": await _delete_gifs_without_senders(gif_ids),
+    }
+
+
+async def remove_gif_traces_of_message(guild_id: int, message_id: int) -> dict:
+    """Quien mandó un GIF borró ese mensaje en Discord: se quita su registro como remitente y, si el GIF
+    se queda SIN ninguna otra referencia independiente (otro remitente), se elimina de la colección y,
+    por el conteo de referencias (release_gif_reference), de R2 cuando ya nadie lo usa. Un GIF sin
+    remitentes que nunca los tuvo (lo añadió un administrador) no se toca: solo se evalúan los GIF a los
+    que este mensaje estaba ligado. Llamar fuera de _db_lock."""
+    return await _remove_gif_senders(
+        "guild_id=? AND message_id=?", (guild_id, message_id)
+    )
+
+
+async def remove_gif_traces_of_channel(guild_id: int, channel_id: int) -> dict:
+    """Igual que remove_gif_traces_of_message pero para todo un canal (eliminado, o que pasó a ser NSFW)."""
+    return await _remove_gif_senders(
+        "guild_id=? AND channel_id=?", (guild_id, channel_id)
+    )
+
+
+async def _delete_gifs_without_senders(gif_ids: list[int]) -> int:
+    """Elimina (fila + referencia en R2) los GIF de `gif_ids` que ya no tienen ningún remitente."""
+    db = await get_db()
+    deleted = 0
+    for gif_id in gif_ids:
+        async with db.execute(
+            "SELECT cg.guild_id, (SELECT COUNT(*) FROM gif_senders gs WHERE gs.gif_id = cg.id) "
+            "FROM corpus_gifs cg WHERE cg.id=?",
+            (gif_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        if row and row[1] == 0 and await delete_gif_url_by_id(row[0], gif_id):
+            deleted += 1
+    return deleted
+
+
+async def prune_gifs_of_user(user_id: int) -> int:
+    """Antes de borrar los datos de una persona: elimina los GIF cuyo ÚNICO remitente es ella (con su
+    referencia en R2). Los que otra persona compartió de forma independiente se conservan; el registro
+    de remitente de ella lo borra delete_user_data. Se hace ANTES de quitar sus filas para que un
+    reintento tras un fallo vuelva a calcular lo mismo. Llamar fuera de _db_lock."""
+    db = await get_db()
+    async with db.execute(
+        "SELECT gs.gif_id FROM gif_senders gs WHERE gs.user_id=? AND NOT EXISTS ("
+        "  SELECT 1 FROM gif_senders o WHERE o.gif_id = gs.gif_id AND o.user_id <> gs.user_id)",
+        (user_id,),
+    ) as cursor:
+        sole = [r[0] for r in await cursor.fetchall()]
+    deleted = 0
+    for gif_id in sole:
+        async with db.execute(
+            "SELECT guild_id FROM corpus_gifs WHERE id=?", (gif_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        if row and await delete_gif_url_by_id(row[0], gif_id):
+            deleted += 1
+    return deleted
+
+
+async def reconcile_corpus_authors(apply: bool = False) -> dict:
+    """Mensajes heredados de corpus_messages sin author_id. Solo se atribuyen por el vínculo EXACTO
+    (guild_id, message_id) con user_corpus -- nunca por el contenido ni por heurísticas. Los que no
+    tienen ese vínculo no se pueden atribuir de forma verificable y se eliminan (decisión del titular,
+    2026-11). Con apply=False solo cuenta. Devuelve conteos antes/después."""
+    db = await get_db()
+
+    async def one(sql: str) -> int:
+        async with db.execute(sql) as cursor:
+            row = await cursor.fetchone()
+        return int(row[0] if row else 0)
+
+    link = (
+        "EXISTS (SELECT 1 FROM user_corpus uc WHERE uc.guild_id = cm.guild_id "
+        "AND uc.message_id = cm.message_id)"
+    )
+    res = {
+        "total": await one("SELECT COUNT(*) FROM corpus_messages"),
+        "con_autor": await one(
+            "SELECT COUNT(*) FROM corpus_messages WHERE author_id IS NOT NULL"
+        ),
+        "atribuibles": await one(
+            f"SELECT COUNT(*) FROM corpus_messages cm WHERE cm.author_id IS NULL AND {link}"
+        ),
+        "no_atribuibles": await one(
+            f"SELECT COUNT(*) FROM corpus_messages cm WHERE cm.author_id IS NULL AND NOT {link}"
+        ),
+        "atribuidos": 0,
+        "eliminados": 0,
+    }
+    if not apply:
+        return res
+    while True:  # atribución por lotes
+        async with _db_lock:
+            cur = await db.execute(
+                "UPDATE corpus_messages SET author_id = uc.author_id FROM user_corpus uc "
+                "WHERE corpus_messages.id IN (SELECT id FROM corpus_messages WHERE author_id IS NULL "
+                "  AND EXISTS (SELECT 1 FROM user_corpus x WHERE x.guild_id = corpus_messages.guild_id "
+                "  AND x.message_id = corpus_messages.message_id) LIMIT ?) "
+                "AND uc.guild_id = corpus_messages.guild_id AND uc.message_id = corpus_messages.message_id",
+                (_PURGE_BATCH,),
+            )
+            n = max(cur.rowcount, 0)
+            await db.commit()
+        res["atribuidos"] += n
+        if n < _PURGE_BATCH:
+            break
+    while True:  # lo que queda sin autor no es atribuible: fuera
+        async with _db_lock:
+            cur = await db.execute(
+                "DELETE FROM corpus_messages WHERE id IN "
+                "(SELECT id FROM corpus_messages WHERE author_id IS NULL LIMIT ?)",
+                (_PURGE_BATCH,),
+            )
+            n = max(cur.rowcount, 0)
+            await db.commit()
+        res["eliminados"] += n
+        if n < _PURGE_BATCH:
+            break
+    res["total_despues"] = await one("SELECT COUNT(*) FROM corpus_messages")
+    res["sin_autor_despues"] = await one(
+        "SELECT COUNT(*) FROM corpus_messages WHERE author_id IS NULL"
+    )
+    return res
 
 
 async def delete_channel_corpus(guild_id: int, channel_id: int) -> dict:
@@ -566,8 +745,22 @@ async def delete_channel_corpus(guild_id: int, channel_id: int) -> dict:
             "DELETE FROM user_corpus WHERE guild_id=? AND channel_id=?",
             (guild_id, channel_id),
         )
+        if cur1.rowcount > 0 or cur2.rowcount > 0:
+            now, expires = _tombstone_window()
+            await db.execute(
+                "INSERT INTO deleted_channel_tombstones (guild_id, channel_id, deleted_at, expires_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, channel_id) DO UPDATE SET "
+                "deleted_at=excluded.deleted_at, expires_at=excluded.expires_at",
+                (guild_id, channel_id, now, expires),
+            )
         await db.commit()
-    return {"corpus_messages": cur1.rowcount, "user_corpus": cur2.rowcount}
+    gifs = await remove_gif_traces_of_channel(guild_id, channel_id)
+    return {
+        "corpus_messages": cur1.rowcount,
+        "user_corpus": cur2.rowcount,
+        "gif_senders": gifs["senders"],
+        "gifs_deleted": gifs["gifs_deleted"],
+    }
 
 
 async def delete_recent_corpus(guild_id: int, hours: int = 24) -> dict:
@@ -601,12 +794,15 @@ async def delete_recent_corpus(guild_id: int, hours: int = 24) -> dict:
     return {"corpus_messages": cur1.rowcount, "user_corpus": cur2.rowcount}
 
 
+# Duración de una lápida (usuario o servidor) = antigüedad máxima de un backup
+# (14 días, docs/PRIVACY.md) + 1 día de margen: pasado ese plazo ya no existe
+# ningún backup anterior al borrado, y conservar el id no tiene justificación.
 DELETION_TOMBSTONE_RETENTION_DAYS = 15
 
 # SQL del borrado de un autor, compartido por delete_user_data y por
 # reapply_deletion_tombstones (scripts/reapply_deletions.py): una sola definición.
 _SQL_DELETE_CORPUS_OF_AUTHOR = (
-    "DELETE FROM corpus_messages WHERE EXISTS ("
+    "DELETE FROM corpus_messages WHERE author_id = ? OR EXISTS ("
     "  SELECT 1 FROM user_corpus uc"
     "  WHERE uc.author_id = ?"
     "    AND uc.guild_id = corpus_messages.guild_id"
@@ -614,6 +810,41 @@ _SQL_DELETE_CORPUS_OF_AUTHOR = (
     ")"
 )
 _SQL_DELETE_USER_CORPUS_OF_AUTHOR = "DELETE FROM user_corpus WHERE author_id=?"
+# Otros datos personales atribuibles que SÍ se borran (quién envió un GIF, desde cuándo impulsa
+# un servidor). También los usa scripts/reapply_deletions.py tras una restauración.
+_SQL_DELETE_GIF_SENDERS_OF_USER = "DELETE FROM gif_senders WHERE user_id=?"
+_SQL_DELETE_BOOSTS_OF_USER = "DELETE FROM member_boost_records WHERE user_id=?"
+
+# Datos administrativos que NO se borran (integridad del historial del servidor) sino que se
+# SEUDONIMIZAN: la acción, la fecha y el servidor se conservan; desaparece quién fue.
+#  - audit_log.user_id / user_name: el admin que actuó.
+#  - audit_log.detail / previous_detail: el id de la persona afectada en acciones sobre
+#    exclusiones ("user_id=<id> ..."). El lookahead evita tocar ids más largos que empiecen igual.
+#  - scheduled_announcements.created_by: el admin que programó el anuncio (el anuncio es del servidor).
+#  - frases_especiales.user_id / user_name: quien agregó la frase (la frase es del servidor; la
+#    política publica que la atribución dura mientras la frase exista, salvo que la persona pida su
+#    eliminación: entonces se quita el nombre y la frase se queda).
+# Cada entrada es (SQL, cuántas veces se repite el id como parámetro). Justificación y límites:
+# docs/PRIVACY_CENTER.md § Datos administrativos.
+_PSEUDONYMIZE_STATEMENTS: tuple[tuple[str, int], ...] = (
+    ("UPDATE audit_log SET user_id=0, user_name='[eliminado]' WHERE user_id=?", 1),
+    (
+        "UPDATE audit_log SET detail=regexp_replace(detail, 'user_id=' || ?::text || '(?![0-9])', "
+        "'user_id=[eliminado]', 'g') WHERE detail ~ ('user_id=' || ?::text || '(?![0-9])')",
+        2,
+    ),
+    (
+        "UPDATE audit_log SET previous_detail=regexp_replace(previous_detail, "
+        "'user_id=' || ?::text || '(?![0-9])', 'user_id=[eliminado]', 'g') "
+        "WHERE previous_detail ~ ('user_id=' || ?::text || '(?![0-9])')",
+        2,
+    ),
+    ("UPDATE scheduled_announcements SET created_by=0 WHERE created_by=?", 1),
+    (
+        "UPDATE frases_especiales SET user_id=0, user_name='[eliminado]' WHERE user_id=?",
+        1,
+    ),
+)
 
 
 def _tombstone_retention_days() -> int:
@@ -672,6 +903,7 @@ async def delete_user_data(author_id: int) -> dict:
     ningún parámetro de guild ni de permisos de administrador a propósito:
     el derecho es del usuario, no depende de quién administre el servidor.
     """
+    gifs_deleted = await prune_gifs_of_user(author_id)
     db = await get_db()
     async with _db_lock:
         async with db.execute(
@@ -681,11 +913,23 @@ async def delete_user_data(author_id: int) -> dict:
             guild_rows = await cursor.fetchall()
         guild_ids = sorted(r[0] for r in guild_rows)
 
-        cur_cm = await db.execute(_SQL_DELETE_CORPUS_OF_AUTHOR, (author_id,))
+        cur_cm = await db.execute(_SQL_DELETE_CORPUS_OF_AUTHOR, (author_id, author_id))
         corpus_messages_deleted = cur_cm.rowcount
 
         cur_uc = await db.execute(_SQL_DELETE_USER_CORPUS_OF_AUTHOR, (author_id,))
         user_corpus_deleted = cur_uc.rowcount
+
+        cur_gs = await db.execute(_SQL_DELETE_GIF_SENDERS_OF_USER, (author_id,))
+        gif_senders_deleted = cur_gs.rowcount
+        cur_bo = await db.execute(_SQL_DELETE_BOOSTS_OF_USER, (author_id,))
+        boosts_deleted = cur_bo.rowcount
+        await db.execute(
+            "DELETE FROM privacy_rights_requests WHERE user_id=?", (author_id,)
+        )
+        admin_rows_pseudonymized = 0
+        for sql, repeat in _PSEUDONYMIZE_STATEMENTS:
+            cur_ps = await db.execute(sql, (author_id,) * repeat)
+            admin_rows_pseudonymized += max(cur_ps.rowcount, 0)
 
         # Lápida (solo el id y dos fechas), en la MISMA transacción: o se borra y
         # queda anotado, o no pasó nada. Se escribe aunque no hubiera filas
@@ -713,6 +957,10 @@ async def delete_user_data(author_id: int) -> dict:
         "corpus_messages_deleted": corpus_messages_deleted,
         "traceable_deleted": corpus_messages_deleted,
         "unknown_deleted": unknown_deleted,
+        "gif_senders_deleted": gif_senders_deleted,
+        "gifs_deleted": gifs_deleted,
+        "boosts_deleted": boosts_deleted,
+        "admin_rows_pseudonymized": admin_rows_pseudonymized,
         "guild_ids": guild_ids,
     }
     log.info(
@@ -728,16 +976,130 @@ async def delete_user_data(author_id: int) -> dict:
     return report
 
 
+# Retención por antigüedad del corpus (P0 de retención): ver limits.env y docs/PRIVACY.md.
+CORPUS_RETENTION_MIN_DAYS = 30
+_PURGE_BATCH = 20_000
+
+
+GIF_SENDER_RETENTION_DEFAULT_DAYS = 180
+
+
+def corpus_cutoff(days: int, now: datetime | None = None) -> str:
+    """Instante (UTC, texto) anterior al cual lo aprendido está vencido. Un único criterio para la purga
+    diaria, el recuento previo y el aprendizaje/relectura (que no admiten mensajes más viejos)."""
+    days = max(int(days), CORPUS_RETENTION_MIN_DAYS)
+    return ((now or datetime.now(timezone.utc)) - timedelta(days=days)).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+
+async def count_expired_corpus(
+    days: int,
+    gif_days: int = GIF_SENDER_RETENTION_DEFAULT_DAYS,
+    now: datetime | None = None,
+) -> dict:
+    """Solo conteos (nunca contenido) de lo que `purge_expired_corpus` borraría con los mismos plazos."""
+    cutoff = corpus_cutoff(days, now)
+    gif_cutoff = corpus_cutoff(gif_days, now)
+    db = await get_db()
+    out = {"cutoff": cutoff, "gif_cutoff": gif_cutoff}
+    for name, sql, params in (
+        (
+            "corpus_messages",
+            "SELECT COUNT(*) FROM corpus_messages WHERE created_at < ?",
+            (cutoff,),
+        ),
+        (
+            "user_corpus",
+            "SELECT COUNT(*) FROM user_corpus WHERE created_at < ?",
+            (cutoff,),
+        ),
+        (
+            "gif_senders",
+            "SELECT COUNT(*) FROM gif_senders WHERE last_seen < ?",
+            (gif_cutoff,),
+        ),
+        ("corpus_messages_total", "SELECT COUNT(*) FROM corpus_messages", ()),
+        ("user_corpus_total", "SELECT COUNT(*) FROM user_corpus", ()),
+    ):
+        async with db.execute(sql, params) as cur:
+            out[name] = (await cur.fetchone())[0]
+    return out
+
+
+async def purge_expired_corpus(
+    days: int,
+    now: datetime | None = None,
+    gif_days: int = GIF_SENDER_RETENTION_DEFAULT_DAYS,
+) -> dict:
+    """Borra lo aprendido hace más de `days` días (corpus colectivo y estilo por usuario) y el registro
+    de remitentes de GIFs con más de `gif_days` (plazo propio). En lotes (cada uno es su transacción)
+    para no bloquear la base. NO deja lápidas: es el paso normal del tiempo; si un backup antiguo
+    devolviera estas filas, la purga de mañana las vuelve a quitar. Devuelve los conteos y los guilds
+    afectados por mensajes/estilo (para invalidar cachés de Markov)."""
+    cutoff = corpus_cutoff(days, now)
+    gif_cutoff = corpus_cutoff(gif_days, now)
+    db = await get_db()
+    async with db.execute(
+        "SELECT DISTINCT guild_id FROM corpus_messages WHERE created_at < ? "
+        "UNION SELECT DISTINCT guild_id FROM user_corpus WHERE created_at < ?",
+        (cutoff, cutoff),
+    ) as cursor:
+        guild_ids = sorted(r[0] for r in await cursor.fetchall())
+    totals = {"corpus_messages": 0, "user_corpus": 0, "gif_senders": 0}
+    batches = (
+        (
+            "corpus_messages",
+            "DELETE FROM corpus_messages WHERE id IN "
+            "(SELECT id FROM corpus_messages WHERE created_at < ? ORDER BY id LIMIT ?)",
+        ),
+        (
+            "user_corpus",
+            "DELETE FROM user_corpus WHERE id IN "
+            "(SELECT id FROM user_corpus WHERE created_at < ? ORDER BY id LIMIT ?)",
+        ),
+        (
+            "gif_senders",
+            "DELETE FROM gif_senders WHERE (gif_id, user_id) IN "
+            "(SELECT gif_id, user_id FROM gif_senders WHERE last_seen < ? LIMIT ?)",
+        ),
+    )
+    for name, sql in batches:
+        param = gif_cutoff if name == "gif_senders" else cutoff
+        while True:
+            async with _db_lock:
+                cur = await db.execute(sql, (param, _PURGE_BATCH))
+                n = max(cur.rowcount, 0)
+                await db.commit()
+            totals[name] += n
+            if n < _PURGE_BATCH:
+                break
+    learned = totals["corpus_messages"] + totals["user_corpus"]
+    return {**totals, "guild_ids": guild_ids if learned else []}
+
+
 async def purge_expired_deletion_tombstones() -> int:
-    """Borra las lápidas de /borrar_mis_datos que ya cumplieron su plazo (ningún
-    backup anterior al borrado puede seguir existiendo). Devuelve cuántas."""
+    """Borra las lápidas (de /borrar_mis_datos y de servidores purgados) que ya
+    cumplieron su plazo (ningún backup anterior al borrado puede seguir
+    existiendo). Devuelve cuántas."""
     db = await get_db()
     async with _db_lock:
         cursor = await db.execute(
             "DELETE FROM deleted_user_tombstones WHERE expires_at <= utc_now()"
         )
+        cursor_guilds = await db.execute(
+            "DELETE FROM purged_guild_tombstones WHERE expires_at <= utc_now()"
+        )
+        cursor_msgs = await db.execute(
+            "DELETE FROM deleted_message_tombstones WHERE expires_at <= utc_now()"
+        )
+        cursor_chans = await db.execute(
+            "DELETE FROM deleted_channel_tombstones WHERE expires_at <= utc_now()"
+        )
         await db.commit()
-    return max(cursor.rowcount, 0)
+    return sum(
+        max(c.rowcount, 0) for c in (cursor, cursor_guilds, cursor_msgs, cursor_chans)
+    )
 
 
 async def export_user_data(author_id: int) -> dict[int, list[dict]]:
@@ -773,6 +1135,178 @@ async def export_user_data(author_id: int) -> dict[int, list[dict]]:
             }
         )
     return by_guild
+
+
+async def build_user_export(author_id: int) -> dict:
+    """Todo lo que Purgito guarda atribuido a `author_id`, para /mis_datos y la API del
+    Centro de Privacidad (una sola definición, para que no diverjan): mensajes de estilo por
+    servidor, GIFs que envió, boosts, frases especiales a su nombre, exclusiones y solicitudes
+    de eliminación. Solo lectura. No incluye corpus_messages (copia colectiva sin dueño) ni
+    audit_log (acciones administrativas con su propia retención, ver docs/PRIVACY.md).
+    Mismo principio de seguridad que delete_user_data: `author_id` debe ser la persona
+    autenticada, jamás un valor elegido por quien pide."""
+    by_guild = await export_user_data(author_id)
+    conn = await get_db()
+
+    async def _rows(sql: str, repeat: int = 1) -> list:
+        async with conn.execute(sql, (author_id,) * repeat) as cur:
+            return await cur.fetchall()
+
+    gifs = [
+        {
+            "gif_id": r[0],
+            "guild_id": str(r[1]),
+            "url": r[2],
+            "channel_id": r[3],
+            "message_id": r[4],
+            "send_count": r[5],
+            "first_seen": r[6],
+            "last_seen": r[7],
+        }
+        for r in await _rows(
+            "SELECT gs.gif_id, gs.guild_id, cg.url, gs.channel_id, gs.message_id, "
+            "gs.send_count, gs.first_seen, gs.last_seen FROM gif_senders gs "
+            "LEFT JOIN corpus_gifs cg ON cg.id = gs.gif_id "
+            "WHERE gs.user_id=? ORDER BY gs.guild_id, gs.gif_id"
+        )
+    ]
+    boosts = [
+        {"guild_id": str(r[0]), "premium_since": r[1], "recorded_at": r[2]}
+        for r in await _rows(
+            "SELECT guild_id, premium_since, created_at FROM member_boost_records "
+            "WHERE user_id=? ORDER BY guild_id"
+        )
+    ]
+    frases = [
+        {"guild_id": str(r[0]), "frase": r[1], "created_at": r[2]}
+        for r in await _rows(
+            "SELECT guild_id, frase, created_at FROM frases_especiales "
+            "WHERE user_id=? ORDER BY guild_id, id"
+        )
+    ]
+    exclusions = [
+        {
+            "scope": "global" if r[0] == GLOBAL_EXCLUSION_GUILD_ID else "server",
+            "guild_id": None if r[0] == GLOBAL_EXCLUSION_GUILD_ID else str(r[0]),
+            "exclude_interaction": bool(r[1]),
+            "exclude_learning": bool(r[2]),
+            "created_at": r[3],
+        }
+        for r in await _rows(
+            "SELECT guild_id, exclude_interaction, exclude_learning, created_at "
+            "FROM excluded_users WHERE user_id=? ORDER BY guild_id"
+        )
+    ]
+
+    def _mask_others(text):
+        """En la copia de una persona no debe aparecer el id de OTRA: se enmascara."""
+        if not text:
+            return text
+        return re.sub(
+            r"user_id=(\d+)",
+            lambda m: (
+                m.group(0) if int(m.group(1)) == author_id else "user_id=[otra persona]"
+            ),
+            text,
+        )
+
+    audit = [
+        {
+            "guild_id": str(r[0]),
+            "role": "actor" if r[1] else "target",
+            "action": r[2],
+            "detail": _mask_others(r[3]),
+            "previous_detail": _mask_others(r[4]),
+            "created_at": r[5],
+        }
+        for r in await _rows(
+            "SELECT guild_id, (user_id = ?), action, detail, previous_detail, created_at "
+            "FROM audit_log WHERE user_id = ? "
+            "OR detail ~ ('user_id=' || ?::text || '(?![0-9])') "
+            "OR previous_detail ~ ('user_id=' || ?::text || '(?![0-9])') ORDER BY id",
+            4,
+        )
+    ]
+    announcements = [
+        {
+            "id": r[0],
+            "guild_id": str(r[1]),
+            "channel_id": str(r[2]),
+            "message": r[3],
+            "mode": r[4],
+            "created_at": r[5],
+        }
+        for r in await _rows(
+            "SELECT id, guild_id, channel_id, message, mode, created_at "
+            "FROM scheduled_announcements WHERE created_by=? ORDER BY id"
+        )
+    ]
+    requests = [
+        {
+            "id": r[0],
+            "status": r[1],
+            "created_at": r[2],
+            "due_at": r[3],
+            "completed_at": r[4],
+        }
+        for r in await _rows(
+            "SELECT id, status, created_at, due_at, completed_at "
+            "FROM privacy_requests WHERE user_id=? ORDER BY id"
+        )
+    ]
+    rights = [
+        {
+            "id": r[0],
+            "right": r[1],
+            "note": r[2],
+            "status": r[3],
+            "created_at": r[4],
+            "due_at": r[5],
+            "answered_at": r[6],
+            "response": r[7],
+        }
+        for r in await _rows(
+            "SELECT id, right_kind, note, status, created_at, due_at, answered_at, response_text "
+            "FROM privacy_rights_requests WHERE user_id=? ORDER BY id"
+        )
+    ]
+    return {
+        "messages_by_guild": by_guild,
+        "rights_requests": rights,
+        "gifs": gifs,
+        "boosts": boosts,
+        "special_phrases": frases,
+        "exclusions": exclusions,
+        "audit_log": audit,
+        "scheduled_announcements": announcements,
+        "deletion_requests": requests,
+    }
+
+
+def export_payload(user_id: int, data: dict, exported_at: str, guild_name=None) -> dict:
+    """JSON que se entrega a la persona (comando /mis_datos y API): una sola forma para
+    ambos. `guild_name` es un callable guild_id -> nombre|None (el bot conoce los nombres)."""
+    names = guild_name or (lambda _gid: None)
+    return {
+        "user_id": str(user_id),
+        "exported_at": exported_at,
+        "servers": [
+            {
+                "guild_id": str(guild_id),
+                "guild_name": names(guild_id),
+                "messages": rows,
+            }
+            for guild_id, rows in data["messages_by_guild"].items()
+        ],
+        "gifs": data["gifs"],
+        "boosts": data["boosts"],
+        "special_phrases": data["special_phrases"],
+        "exclusions": data["exclusions"],
+        "audit_log": data["audit_log"],
+        "scheduled_announcements": data["scheduled_announcements"],
+        "deletion_requests": data["deletion_requests"],
+        "rights_requests": data.get("rights_requests", []),
+    }
 
 
 async def count_guild_corpus_messages(guild_id: int) -> int:
@@ -2658,6 +3192,11 @@ async def list_exempt_channels(guild_id: int) -> list[int]:
 
 # ─── Usuarios excluidos (interacción y aprendizaje) ───────────────────────────
 
+# Exclusión GLOBAL del usuario (la pide él mismo con /privacidad): fila con
+# guild_id = 0, que ningún servidor real tiene. Vale en todos los servidores y
+# sobrevive a que un servidor se purgue (purge_guild_data solo borra su guild_id).
+GLOBAL_EXCLUSION_GUILD_ID = 0
+
 
 async def is_user_excluded_from_interaction(guild_id: int, user_id: int) -> bool:
     """True si el usuario está excluido de interacciones (respuestas, reacciones, triggers) en este guild."""
@@ -2665,8 +3204,8 @@ async def is_user_excluded_from_interaction(guild_id: int, user_id: int) -> bool
         return False
     db = await get_db()
     async with db.execute(
-        "SELECT 1 FROM excluded_users WHERE guild_id=? AND user_id=? AND exclude_interaction=1",
-        (guild_id, user_id),
+        "SELECT 1 FROM excluded_users WHERE guild_id IN (?, ?) AND user_id=? AND exclude_interaction=1",
+        (guild_id, GLOBAL_EXCLUSION_GUILD_ID, user_id),
     ) as cursor:
         return await cursor.fetchone() is not None
 
@@ -2677,8 +3216,8 @@ async def is_user_excluded_from_learning(guild_id: int, user_id: int) -> bool:
         return False
     db = await get_db()
     async with db.execute(
-        "SELECT 1 FROM excluded_users WHERE guild_id=? AND user_id=? AND exclude_learning=1",
-        (guild_id, user_id),
+        "SELECT 1 FROM excluded_users WHERE guild_id IN (?, ?) AND user_id=? AND exclude_learning=1",
+        (guild_id, GLOBAL_EXCLUSION_GUILD_ID, user_id),
     ) as cursor:
         return await cursor.fetchone() is not None
 
@@ -2960,108 +3499,10 @@ async def is_channel_ignored(guild_id: int, channel_id: int) -> bool:
     return row is not None
 
 
-async def add_meme_schedule(
-    guild_id: int, channel_id: int, interval_minutes: int
-) -> bool:
-    db = await get_db()
-    async with _db_lock:
-        cursor = await db.execute(
-            "INSERT INTO meme_schedule (guild_id, channel_id, interval_minutes) VALUES (?, ?, ?) "
-            "ON CONFLICT (guild_id, channel_id) DO UPDATE SET "
-            "interval_minutes=excluded.interval_minutes, last_posted_at=NULL, last_error=NULL",
-            (guild_id, channel_id, interval_minutes),
-        )
-        inserted = cursor.rowcount > 0
-        await db.commit()
-    return inserted
-
-
-async def remove_meme_schedule(guild_id: int, channel_id: int) -> bool:
-    db = await get_db()
-    async with _db_lock:
-        cursor = await db.execute(
-            "DELETE FROM meme_schedule WHERE guild_id=? AND channel_id=?",
-            (guild_id, channel_id),
-        )
-        removed = cursor.rowcount > 0
-        await db.commit()
-    return removed
-
-
-async def list_meme_schedules(guild_id: int) -> list[dict]:
-    db = await get_db()
-    async with db.execute(
-        "SELECT channel_id, interval_minutes, last_posted_at, last_error "
-        "FROM meme_schedule WHERE guild_id=? ORDER BY channel_id",
-        (guild_id,),
-    ) as cursor:
-        rows = await cursor.fetchall()
-    return [
-        {
-            "channel_id": r[0],
-            "interval_minutes": r[1],
-            "last_posted_at": r[2],
-            "last_error": r[3],
-        }
-        for r in rows
-    ]
-
-
 # make_interval(mins => ...) para las queries de vencimiento: el LEAST evita que
 # un interval_minutes absurdo (la API valida 5-1440, pero la columna es BIGINT)
 # desborde el ::int y tumbe la query completa.
 _MINS_INTERVAL = "make_interval(mins => LEAST(interval_minutes, 100000000)::int)"
-
-
-async def get_due_meme_schedules() -> list[dict]:
-    db = await get_db()
-    async with db.execute(
-        "SELECT guild_id, channel_id, interval_minutes, last_error FROM meme_schedule "
-        "WHERE last_posted_at IS NULL "
-        "   OR (interval_minutes IS NOT NULL AND "
-        "       utc_text_plus(last_posted_at, " + _MINS_INTERVAL + ") IS NULL) "
-        "   OR utc_text_plus(last_posted_at, " + _MINS_INTERVAL + ") <= utc_now()"
-    ) as cursor:
-        rows = await cursor.fetchall()
-    return [
-        {
-            "guild_id": r[0],
-            "channel_id": r[1],
-            "interval_minutes": r[2],
-            "last_error": r[3],
-        }
-        for r in rows
-    ]
-
-
-async def update_meme_last_posted(guild_id: int, channel_id: int) -> None:
-    db = await get_db()
-    async with _db_lock:
-        await db.execute(
-            "UPDATE meme_schedule SET last_posted_at = utc_now() WHERE guild_id=? AND channel_id=?",
-            (guild_id, channel_id),
-        )
-        await db.commit()
-
-
-MEME_SCHEDULE_ERROR_NO_POOL_IMAGES = "sin_imagenes"
-MEME_SCHEDULE_ERROR_EMPTY_CORPUS = "corpus_vacio"
-
-
-async def set_meme_schedule_error(
-    guild_id: int, channel_id: int, error: str | None
-) -> None:
-    """Marca (o limpia, con error=None) por qué auto_meme_task viene
-    salteando este canal: MEME_SCHEDULE_ERROR_NO_POOL_IMAGES o
-    MEME_SCHEDULE_ERROR_EMPTY_CORPUS. Mismo patrón que
-    set_youtube_sub_error -- ver cogs/memes.py.auto_meme_task."""
-    db = await get_db()
-    async with _db_lock:
-        await db.execute(
-            "UPDATE meme_schedule SET last_error=? WHERE guild_id=? AND channel_id=?",
-            (error, guild_id, channel_id),
-        )
-        await db.commit()
 
 
 def _weekdays_to_csv(weekdays: list[int] | None) -> str | None:
@@ -4114,105 +4555,6 @@ async def update_announcement_last_sent(announcement_id: int) -> None:
             (announcement_id,),
         )
         await db.commit()
-
-
-async def save_image_url(guild_id: int, url: str) -> bool:
-    u = (url or "").strip()
-    if not u:
-        return False
-    max_images = _limit_for_guild(
-        guild_id,
-        "MAX_IMAGES_PER_GUILD_FREE",
-        "MAX_IMAGES_PER_GUILD_PREMIUM",
-        75,
-        200,
-    )
-    db = await get_db()
-    evicted_url: str | None = None
-    async with _db_lock:
-        async with db.execute(
-            "SELECT 1 FROM corpus_images WHERE guild_id=? AND url=? LIMIT 1",
-            (guild_id, u),
-        ) as cur:
-            already_exists = await cur.fetchone()
-        if not already_exists:
-            async with db.execute(
-                "SELECT COUNT(*) FROM corpus_images WHERE guild_id=?", (guild_id,)
-            ) as cur:
-                row = await cur.fetchone()
-            if row and int(row[0]) >= max_images:
-                async with db.execute(
-                    "SELECT id, url FROM corpus_images WHERE guild_id=? ORDER BY id ASC LIMIT 1",
-                    (guild_id,),
-                ) as cur:
-                    oldest = await cur.fetchone()
-                if oldest:
-                    await db.execute(
-                        "DELETE FROM corpus_images WHERE id=?", (oldest[0],)
-                    )
-                    evicted_url = oldest[1]
-        cursor = await db.execute(
-            "INSERT OR IGNORE INTO corpus_images (guild_id, url) VALUES (?, ?)",
-            (guild_id, u),
-        )
-        inserted = _was_inserted(cursor)
-        await db.commit()
-    if evicted_url:
-        await r2.delete_image_url(evicted_url)
-    return inserted
-
-
-async def get_random_image_url(guild_id: int) -> str | None:
-    """Retorna una URL de imagen random del pool del server."""
-    db = await get_db()
-    async with db.execute(
-        "SELECT url FROM corpus_images WHERE guild_id=? ORDER BY random() LIMIT 1",
-        (guild_id,),
-    ) as cursor:
-        row = await cursor.fetchone()
-    return row[0] if row else None
-
-
-async def count_image_urls(guild_id: int) -> int:
-    db = await get_db()
-    async with db.execute(
-        "SELECT COUNT(*) FROM corpus_images WHERE guild_id=?",
-        (guild_id,),
-    ) as cursor:
-        row = await cursor.fetchone()
-    return int(row[0] if row else 0)
-
-
-async def delete_image_url(guild_id: int, url: str) -> None:
-    db = await get_db()
-    async with _db_lock:
-        await db.execute(
-            "DELETE FROM corpus_images WHERE guild_id=? AND url=?",
-            (guild_id, url),
-        )
-        await db.commit()
-
-
-async def get_random_image_url_excluding(
-    guild_id: int,
-    exclude_url: str | None = None,
-) -> str | None:
-    db = await get_db()
-    if exclude_url:
-        async with db.execute(
-            "SELECT url FROM corpus_images "
-            "WHERE guild_id=? AND url != ? "
-            "ORDER BY random() LIMIT 1",
-            (guild_id, exclude_url),
-        ) as cursor:
-            row = await cursor.fetchone()
-    else:
-        async with db.execute(
-            "SELECT url FROM corpus_images WHERE guild_id=? ORDER BY random() LIMIT 1",
-            (guild_id,),
-        ) as cursor:
-            row = await cursor.fetchone()
-    return row[0] if row else None
 
 
 def frases_limit(guild_id: int | None) -> int:
@@ -5477,6 +5819,8 @@ _GUILD_PURGE_TABLES = (
     "gif_senders",
     "guild_bot_style",
     "embed_uploaded_images",
+    "deleted_message_tombstones",
+    "deleted_channel_tombstones",
 )
 
 
@@ -5486,6 +5830,20 @@ async def purge_guild_data(guild_id: int) -> None:
     async with _db_lock:
         for table in _GUILD_PURGE_TABLES:
             await db.execute(f"DELETE FROM {table} WHERE guild_id=?", (guild_id,))
+        # Lápida en la MISMA transacción: o se purga y queda anotado, o no pasó
+        # nada. Ver purged_guild_tombstones y scripts/reapply_deletions.py.
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(days=_tombstone_retention_days())
+        await db.execute(
+            "INSERT INTO purged_guild_tombstones (purged_guild_id, purged_at, expires_at) "
+            "VALUES (?, ?, ?) ON CONFLICT (purged_guild_id) DO UPDATE SET "
+            "purged_at=excluded.purged_at, expires_at=excluded.expires_at",
+            (
+                guild_id,
+                now.strftime("%Y-%m-%d %H:%M:%S"),
+                expires.strftime("%Y-%m-%d %H:%M:%S"),
+            ),
+        )
         await db.commit()
     log.info(
         "purge_guild_data: guild %s purgado de %d tablas",

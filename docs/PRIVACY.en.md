@@ -1,266 +1,118 @@
 # Privacy Policy
 
-**Last updated:** October 2, 2026
+**Last updated:** November 7, 2026 (version 2.5)
 
-This Policy describes how **Purgito** collects, uses, stores, shares, and protects the information it needs to provide its features.
+This Policy explains what personal data Purgito processes, what it uses it for, who it shares it with, how long it keeps it, and how you can exercise your rights. It applies to the Discord bot and to the purgito.app website and dashboard.
 
-Purgito is a public Discord bot used by multiple servers. The data we collect and how we handle it are the same for every server where the bot is present.
+The controller of the processing is the owner of Purgito. You can write to contacto@purgito.app or use the Privacy Center: https://purgito.app/privacidad.
 
----
+# 1. Data we process
 
-# 1. Information collected
+The data comes from Discord and from what you do in the dashboard and the Privacy Center.
 
-To work correctly, the bot may store the following information:
+**Identifiers.** Purgito stores the IDs of users, servers and channels, and the display name of whoever writes, so that the bot works and so that we can handle your requests.
 
-## Discord information
+**Messages.** In the channels where an administrator turns learning on, Purgito stores the text of messages together with the ID and display name of their author. The administrator turns learning on channel by channel and, in doing so, confirms a notice asking them to tell the server's members. It uses them to generate replies and spontaneous messages with Markov chains, a statistical method computed on our own server, and it can imitate the writing style of a member of the server. What is learned in a server is used only in that server. Messages are not sent to third-party artificial intelligence services or used to generate text outside our own server; they reach Cloudflare only inside the encrypted backups (see section 5).
 
-- User IDs.
-- Server IDs.
-- Channel IDs.
+NSFW channels are always excluded from learning; if a channel that was already enabled becomes NSFW, its stored history is deleted immediately. Administrators can also ignore channels and exclude specific people, and if you delete a message on Discord, Purgito removes it from what it has learned.
 
-These identifiers are used solely for the bot's internal operation.
+**GIFs and images.** Purgito stores in Cloudflare R2 the GIFs in each server's gallery and the images used in announcement and embed templates. For each GIF it records who sent it (user, channel and source message) and how many times it was shared; server administrators see this in the dashboard's catalog, with a link to the message and a filter by person. GIFs are not captured from NSFW channels or from channels that `@everyone` cannot see.
 
----
+**Downloads with `!dl`.** The command downloads the video behind the link you paste and uploads it to the same channel. The file is deleted from the server right away and is neither stored nor uploaded to R2. Whoever uses the command is responsible for having the right to redistribute the video (see the Terms of Service).
 
-## Message content
+**Dashboard.** When you sign in with Discord, we ask for access to your identity, your email and the list of your servers (`identify`, `email` and `guilds`), to show you your profile and only the servers you administer. A session cookie keeps you signed in; it is not used for advertising or tracking. Your Discord email is kept only inside that encrypted cookie, not in our database.
 
-When the learning features are enabled, the bot stores the content of text messages sent in allowed channels.
+When an administrator changes settings from the dashboard, an audit record is kept with their ID and display name, the action taken and, sometimes, a detail they wrote. Only the administrators of that server can see it, in the History tab. Changes made with `/settings` on Discord are not recorded there, except the confirmation given when learning is turned on for a channel.
 
-These messages may be used to:
+**Special phrases and boosts.** Special phrases keep the ID and name of whoever added them. Boosts store who boosts, the server and the date, so that we can thank them.
 
-- Train local Markov chains.
-- Generate automatic chat replies.
-- Mimic users' writing style.
-- Serve as a limited vocabulary sample in meme generation (locally with Markov, or through the optional Groq integration if configured).
+**Payments.** Premium payments are processed by Polar.sh, which acts as Merchant of Record and handles your card and billing details under its own [Privacy Policy](https://polar.sh/legal/privacy). Purgito stores which server has Premium, since when and on which plan, along with the Discord ID of the buyer, Polar's customer and subscription identifiers, their status and dates, and whether a cancellation is scheduled. The buyer can see this at `/perfil/facturacion`; nobody else on the server can. We do not store card numbers, billing details, or the buyer's email or name.
 
-Channels marked **NSFW** in Discord are always excluded from this learning: Purgito never stores messages from an NSFW channel, with no exception and no way to manually enable it for the corpus. If a channel that was already enabled for the corpus gets marked NSFW later, the history already saved from that channel is purged immediately.
+**IP address and technical logs.** purgito.app runs behind Cloudflare, which sees the IP address of visitors. On our server the IP is used only to limit abuse and is not stored in the database. If suspicious activity is detected, the security log stores a code derived from the IP, which makes it possible to recognise a single origin without revealing it. The web server's access logs record the path visited and the browser, but not the IP.
 
----
+**Usage statistics.** To measure how the bot is used and how well it works, the operator uses an internal tool that keeps hourly counts of features, commands and outcomes, without message text, arguments, users or channels. Servers are identified by codes that do not reveal their Discord ID. Only authorised operators have access, and the data is not sent to external analytics services.
 
-## Media
+We do not ask for your Discord password or store bank card details.
 
-The bot may store:
+# 2. What we use the data for
 
-- Image URLs.
-- GIF URLs.
-- Media files needed for the GIF gallery, meme collection, and announcement/embed template features.
+We use the data to make the bot work: generating text with Markov chains, maintaining the GIF gallery, running automations and each server's settings, managing Premium, and handling your requests. We do not sell personal data or use it for advertising.
 
-Where applicable, these files may be stored persistently via Cloudflare R2.
+For this, Purgito uses two privileged Discord permissions. Message content lets it learn from enabled channels, trigger text-based responses, detect GIFs and re-read a channel's history when an administrator asks. Server members lets it send welcome and goodbye messages, detect boosts and search for members in the dashboard. Without these permissions, the features that depend on them would stop working.
 
-For every GIF saved to the gallery, the bot also records who sent it: user ID, channel, and source message, plus how many times they shared it (including re-sharing a GIF someone else already saved). The GIF catalog in the admin panel, visible to the server's admins, shows this data with a direct link to the original message and a filter to see one person's GIFs.
+# 3. Who we share data with
 
----
+Purgito relies on providers that process data only to the extent needed to deliver their service:
 
-## Display name
+- **Discord**, the platform the bot runs on, which delivers the messages and names Purgito processes.
+- **Cloudflare**, which provides the network and protection for purgito.app, handles forwarding of the contact email, and hosts in R2 the GIFs, the images and the encrypted backups.
+- **Polar.sh**, which processes Premium payments.
+- **Railway**, where Purgito Monitor is hosted: our own monitoring service, which receives status signals and failure alerts without user, server or channel identifiers.
+- **Twitch**, only if an administrator sets up live-stream alerts: the bot queries public data and sends no data about the people on the server.
 
-A user's Display Name may be stored alongside certain messages to enable features like user impersonation.
+Discord, Cloudflare, Polar.sh and Railway may process data outside Chile, so some information may be processed in other countries. We have not yet assessed the level of data protection in each of them; we limit what we send to each provider to what it needs for its service.
 
----
+# 4. How long we keep data
 
-## Special phrases
+Data is kept only as long as it is needed, for these periods:
 
-When an admin adds a special phrase from the panel (Chat tab → Phrases), Purgito stores the Discord ID and display name of whoever added it, along with the phrase's text. Unlike the audit log (see below), this attribution has no expiration date: it's kept for as long as the phrase exists.
+- **Learned messages and each person's writing style:** up to 30 days from when Purgito learned them. Earlier than that, if a server reaches its message limit (higher with Premium), the oldest are discarded. The purge runs daily and also covers inactive servers.
+- **GIFs:** if you delete the original message on Discord, the sender record is deleted and, if nobody else shared the GIF independently, so are the GIF and its file. After 180 days that record is deleted as well, but the GIF may stay in the gallery without attribution until an administrator removes it.
+- **Audit log and usage statistics:** 90 days.
+- **Special phrases and scheduled announcements:** as long as they exist.
+- **Technical server logs, including the IP-derived code:** up to 30 days. The web server's access logs, about 14 days.
+- **Rights and deletion requests:** 90 days after they are resolved.
+- **Data of a server the bot leaves:** kept for 30 days in case the bot is invited again, and deleted afterwards. In the meantime it cannot be managed from the dashboard; if you are an administrator and want it deleted sooner, write to us.
 
----
+Administrators can also empty the learned messages or delete the stored GIFs at any time with `/settings`.
 
-## Logging in to the web panel
+# 5. Backups and deletion
 
-When you log in to purgito.app with Discord, the `identify`, `email`, and `guilds` scopes are requested. This lets us show your username, avatar, and email within your own session, and link your Discord account to the servers you manage (the `guilds` scope is what lets us know which servers you have admin permissions on, so we only show you those in your dashboard). A session cookie is stored to keep you logged in while you browse the site; this cookie isn't used for advertising or cross-site tracking.
+So that the service can be recovered after a serious failure, a backup of the whole database, including learned messages, is made every day. It is encrypted before leaving the server and stored in a private Cloudflare R2 space and, in addition, on the server itself. It is used only to recover the service and to check that it can be restored, and for nothing else.
 
----
+Our limit is that none of these backups exceeds 14 days while the service is operating normally. R2 keeps the backups of the last 7 days and those of the Sundays of the last two weeks, and the server keeps the two most recent. An extra backup made for maintenance may be kept a few more days, always within that limit. If the server were switched off or the service interrupted, a backup could exceed that period until the service resumes; it is then deleted with the backups that follow.
 
-## Panel audit log
+Some backups made before November 5, 2026 still exist. They are encrypted with a key that was lost, so they cannot be read or restored, and they are deleted from November 19, 2026.
 
-When an admin makes a configuration change from the web dashboard (purgito.app), Purgito stores an audit log specific to that server: the Discord ID and display name of whoever made the change, what type of action it was (for example, adding a special phrase, adding a GIF, or removing a channel from the learning channels), and, in some cases, a free-text detail that may include content written literally by whoever made the change.
+Backups made before a deletion may still contain that data, encrypted, until they expire. They are neither read nor restored except to recover the service and, if that happened, the deletions already requested are applied again before the service is put back into operation.
 
-This log covers changes made from the web dashboard. Actions an admin runs directly from the `/settings` command in Discord — including the buttons to wipe the entire corpus or delete all saved GIFs (see "Data retention") — take effect immediately but aren't recorded in this log.
+For that we keep, for 15 days, a minimal record with no messages or other content: your Discord ID (or the server's) with the dates of the request, and the IDs of deleted messages and channels. We also keep the list of people excluded from learning, until they lift the exclusion. An encrypted copy of this record is also kept in the private R2 space and is deleted after 15 days or, if the service were interrupted, as soon as it resumes.
 
-This log is visible only to that same server's admins, in the panel's History tab, and exists so the community can see what changes were made and by whom. It's kept for a maximum of 90 days and then deleted automatically (see "Data retention").
+Deletion is carried out on the live database and on the files in R2 by logical deletion. We cannot guarantee immediate physical destruction of the underlying storage blocks; encryption reduces that risk but does not remove it.
 
----
+# 6. Your rights and how to exercise them
 
-The bot **does not collect**:
+You can exercise your rights of access, rectification, erasure, objection and portability, and ask for temporary blocking of processing, from the Privacy Center (https://purgito.app/privacidad) by signing in with Discord (the bot has no commands for this). There you can:
 
-- Passwords.
-- Email addresses, except the one Discord provides when logging in to the web panel (purgito.app) — that email is used only to identify you within your own session and isn't shared with third parties.
-- Personal data other than what's provided by Discord's official API.
+- **Download your data** as a JSON file: learned messages by server, GIFs you sent, boosts, special phrases, exclusions and the status of your requests.
+- **Request deletion of your data.** The request is recorded immediately and we aim to complete it within 7 calendar days. This is an operational target, not an absolute guarantee: if it fails, is delayed or nears the deadline, the system alerts the controller so they can step in; if the service were interrupted, it is completed as soon as it resumes. You can follow its status on the same page.
+- **Exclude yourself from learning and from interaction with Purgito** on every server, including your GIFs and the re-reading of history. The exclusion does not delete what is already stored; deletion does that.
+- **Make other requests** (additional access, rectification, objection, portability, temporary blocking or other questions) using the Center's form. We ask only for the type of request, an optional comment and, if you want the answer by email, an address that is deleted once we reply.
 
-**IP addresses:** the dashboard (purgito.app) processes your IP address transiently and narrowly, solely to prevent abuse (request rate limits). That IP lives only in the process's memory for a short window (seconds to minutes), is never saved to the database or to any persistent log, and isn't shared with third parties.
+Every request gets an immediate acknowledgement of receipt, with a number and a date, and the written answer is available in the Center. We reply within 30 calendar days; the law allows that period to be extended once by up to 30 more days, which we do not plan to do and, if it were necessary, we would tell you before the first period expires. Temporary-blocking requests are answered within 2 days.
 
-For payment data, see the **"Payments and subscriptions"** section below.
+If we reject a request, the answer explains why and tells you that you have thirty business days to complain to the Personal Data Protection Agency, which you may also contact if we do not reply on time.
 
----
+Deletion removes, on every server where you have written, your writing style, the messages Purgito learned from you (including the server's collective copy), your record as a GIF sender (and the GIF and its file, if nobody else shared it independently), your boosts and your rights requests. Your name and ID are removed from special phrases, scheduled announcements and the audit log, which remain as the server's history with your identification replaced by `[eliminado]`. Your original messages on Discord are not affected. The deletion request, with your ID, is kept for 90 days after it is completed so that we can account for it.
 
-## Payments and subscriptions
+If you cannot sign in with Discord, write to contacto@purgito.app; we will ask only for what we need to confirm the account is yours. Server administrators, for their part, can exclude specific people from interaction with the bot, from learning, or from both.
 
-When a server purchases Premium through the dashboard (purgito.app), the payment is processed by **Polar.sh**, not Purgito.
-
-**Purgito stores:**
-
-- The ID of the server (guild_id) with active Premium, the date it was activated, and a text note identifying the plan (for example, "Polar — monthly" or "Polar — annual").
-- The Discord ID of whoever started the purchase, along with internal identifiers for the Polar subscription (customer and subscription IDs) and its status (active, trialing, canceled), its period and trial dates, and whether it has a scheduled cancellation. This lets whoever paid see their own subscription's status at `/perfil/facturacion` — no one else on the server can see this information.
-
-Purgito **does not store** the card number, billing details, or the buyer's email or name.
-
-**Polar.sh does collect** the data needed to process the payment (card, email, billing details) under its own [Privacy Policy](https://polar.sh/legal/privacy). That relationship is between the buyer and Polar.sh, in its capacity as payment processor and Merchant of Record.
-
----
-
-## Aggregate product analytics (optional)
-
-The operator may enable Purgito Studio to measure bot usage and quality. This
-module stores hourly counts by feature, registered command, outcome and version,
-installation inventories and observed membership changes. Server HMAC keys allow
-community-level counts and cohorts without exposing Discord server IDs in the
-panel. These are pseudonyms, not identifiers of people. Studio does not collect
-message text, command arguments, user IDs or channel IDs.
-
-New Studio data stays in the bot's PostgreSQL database and is not sent to external
-analytics services. Only authorized operators can access the private panel.
-Retention defaults to 90 days (configurable from 7 to 365), with daily cleanup
-while the collector is enabled; backups follow their own retention policy. These
-conditions apply to Studio; other bot features and integrations remain covered
-by the preceding sections.
-
----
-
-# 2. Use of information
-
-The information collected is used exclusively to provide the bot's features, including:
-
-- Text generation via local Markov chains.
-- Meme and caption generation (locally, or through the optional Groq integration).
-- GIF gallery.
-- Server automations.
-- Command and preference configuration.
-
-Data is **never sold**, nor used by Purgito for advertising.
-
----
-
-# 3. Third-party services
-
-Purgito uses external services for certain features. Each provider processes only the information necessary to provide its service.
-
-## Discord and storage
-
-- **Discord**: For platform communication, receiving events, authentication, and sending messages.
-- **Cloudflare R2**: For persistent storage of media files (images in the server's meme pool and GIFs uploaded to the gallery) and, in a separate private space, the encrypted backups described in section 4.
-
-## Groq API (AI meme captions)
-
-- **What it is and what it's used for**: Groq is an external AI model inference provider (vision and language) used optionally and exclusively to analyze images and write captions in the meme feature.
-- **What data may be sent**: The image used for the meme (base64-encoded) and a limited sample of the server's corpus (up to a maximum of 25 short messages and 15 long messages, as a reference for vocabulary and tone).
-- **When it's used**: Only when a meme is requested or generated (`/momo` command, image-trigger reply, or scheduled meme), and only when the `GROQ_API_KEY` has been configured by the bot's operator.
-- **Narrow scope**: Groq doesn't process regular chat conversations and doesn't receive any server's full corpus. Purgito's general conversation runs entirely locally.
-- **Local fallback**: If Groq isn't configured, unavailable, or fails, caption generation happens entirely locally via Markov chains.
-- **Advertising**: Data sent to Groq for this feature isn't used by Purgito for advertising or data sale.
-
-## Twitch API (live stream notifications)
-
-- **What it is and what it's used for**: Twitch is the streaming platform whose API is queried, optionally, to post in a Discord channel when a Twitch channel an admin configured goes live.
-- **What's sent**: No information about the server's users. The bot uses its own application credentials (not any Discord user's) to query public Twitch data, such as whether a channel is live and the stream title.
-- **When it's used**: Only if the bot's operator configured `TWITCH_CLIENT_ID`/`TWITCH_CLIENT_SECRET`; otherwise the feature stays disabled.
-
-## Social media video download (`!dl`)
-
-- **What it is and what it's used for**: The `!dl` command downloads a public video from Instagram, TikTok, Twitter/X, or Facebook from a link a user pastes, and uploads it to the same Discord channel.
-- **What's processed**: Only the pasted URL and the video downloaded from it. The file is saved to a temporary process directory and deleted immediately after being sent to the channel — it isn't stored persistently or uploaded to Cloudflare R2.
-- **Responsibility**: Purgito doesn't verify whether whoever pastes the link has the right to redistribute that content (see "Redistributed third-party content" in the Terms of Service).
-
-## Payments and infrastructure
-
-- **Polar.sh**: Payment processor and Merchant of Record for Premium subscriptions. See its [Privacy Policy](https://polar.sh/legal/privacy).
-- Other infrastructure services strictly necessary for the bot to operate.
-
----
-
-# 4. Data retention
-
-Collected data is kept only for as long as it's needed for the bot to function.
-
-Message history isn't kept indefinitely, even while a server stays active: each server has a maximum quota of stored messages (higher on Premium servers). Once that quota is reached, the oldest messages are discarded automatically as new ones are saved, with no admin needing to do it manually.
-
-Server admins can also delete collected content at any time using the interactive settings panel (`/settings` command), which includes buttons to clear the learned message corpus and to delete saved GIFs.
-
-The panel's audit log (see section 1) is kept for a maximum of 90 days from each entry and then purged automatically, with no manual intervention.
-
-When the bot leaves a server (for example, if it's kicked), that server's data is kept for a 30-day grace period before being deleted from the live database (backups expire separately, see below). This is so that, if the bot is re-invited within that window, the server gets its configuration and content back without having to be set up again from the beginning. During that period, while the bot isn't in the server, it isn't possible to access the admin panel to manage that data. There's currently no self-service way to speed up this deletion at the server level before the 30 days are up; if you're a server admin and want its data deleted sooner, you can request it by contacting the developer (see "Contact" below).
-
----
-
-## Where data is stored, and backups
-
-Everything Purgito stores (each server's configuration, learned messages, the audit log, etc.) lives in a PostgreSQL database on the server where the bot runs. The database only accepts connections from that same server; it isn't exposed to the Internet. Images and GIFs live in Cloudflare R2.
-
-To be able to recover the service after a serious failure, a backup of the whole database is made every week. It contains the same as the live database, including the messages Purgito learned. It's encrypted before leaving the server and stored in a private Cloudflare R2 space (no public access), plus an encrypted copy on the server itself. **Only the two most recent backups are kept, so each one is deleted automatically after 14 days at most.** They're only used to recover the service after a disaster; they aren't read or used for anything else.
-
----
-
-## Deleting your own data (individual right to be forgotten)
-
-Regardless of the above, any user can request at any time that their own information be deleted, without needing to be a server admin or wait for the 30-day period above.
-
-The `/borrar_mis_datos` command, available to anyone on any server where Purgito is present, permanently and immediately deletes from the live database, across **every** server where you've written:
-
-- Your writing style saved for the impersonation feature (`/imitar`).
-- The messages Purgito learned from you to generate text.
-
-Your original Discord messages aren't affected: this only deletes the copy Purgito saved to learn your writing style. Since this is irreversible, the command asks for explicit confirmation before running the deletion.
-
-**The real limit of the deletion: backups.** Backups made before your deletion may still contain that data until they expire (at most 14 days, see above). They aren't read or restored unless the service has to be recovered after a disaster. If that ever happened, the deletion would be applied again before the bot is brought back up. To make that possible, each time you use `/borrar_mis_datos` Purgito stores a **tombstone**: only your Discord user ID and two dates (when you requested the deletion and when the tombstone expires). It carries no message content and not the servers you were in. It lasts 15 days (the 14 of the backups plus one day of margin) and removes itself; it's personal data and is handled under this same policy. Only whoever administers the server where Purgito runs can see it.
-
-This deletion is specifically for the message-learning data described above, and doesn't automatically cover other categories you may have generated on a server — for example, GIFs or images you contributed to the server's pool, your entry as a sender in the GIF catalog, or your own entries in the panel's audit log if you're an admin — since those are tied to the server where they were generated, not just to your account. If you want to request deletion of any of those, you can contact the developer (see "Contact").
-
----
-
-## Downloading your own data (portability)
-
-Any user can also request a copy of their own information with the `/mis_datos` command, available on any server where Purgito is present. It generates a JSON file with your saved writing style and the messages Purgito learned from you, grouped by server, and sends it to you privately. It's the read-only counterpart to `/borrar_mis_datos`: it doesn't delete anything.
-
----
-
-# 5. User rights
-
-Any user can delete their own information at any time using the `/borrar_mis_datos` command, and download a copy with `/mis_datos` (see section 4) — both without needing to be a server admin.
-
-Server admins also have their own tools to control data collection for their community (see section 4), including the ability to exclude specific users: independently, they can mark that Purgito shouldn't interact with a user (no replies, reactions, or triggers) and/or shouldn't learn from their messages (not used for the corpus or the impersonation feature).
-
-If you believe there's information that should be deleted and isn't covered by these self-service tools, or you have questions about how data is handled, you can contact the developer.
-
-Where technically possible, reasonable deletion requests will be honored.
-
----
-
-# 6. Minors
-
-Purgito is intended for users who meet Discord's minimum age requirements.
-
-Purchasing Premium requires having the legal capacity to enter into a contract, or the authorization of a responsible adult. Purgito doesn't actively verify this; it's the buyer's responsibility.
-
----
+Law No. 21.719 on personal data protection, published on December 13, 2024, enters into force on December 1, 2026; until then Law No. 19.628 applies. We offer these channels from now on.
 
 # 7. Security
 
-Reasonable measures are taken to protect stored information: the database isn't reachable from the Internet, administrative access to the server is restricted, backups are encrypted before leaving the server, and passwords and tokens are kept outside the database.
+We apply reasonable measures to protect the information. The database is not accessible from the Internet, administrative access to the server is restricted and limited to what is needed to run the service, and passwords and tokens are kept outside the database. Backups are encrypted before they leave the server.
 
-That said, no system can guarantee absolute security against incidents or unauthorized access.
+The service's data and secrets live on an encrypted volume, which protects against copies of the disk but not against someone with administrative access while the volume is open. No system offers absolute security against incidents or unauthorised access.
 
----
+# 8. Minors
 
-# 8. Changes to this Policy
+Purgito is intended for people who meet the minimum age required by Discord. If you are a parent or guardian and believe Purgito holds data about a minor, write to contacto@purgito.app and we will review it.
 
-This Policy may be updated to reflect new features, technical improvements, or legal changes.
+Purchasing Premium requires legal capacity to enter into a contract or the authorisation of a responsible adult. Purgito does not actively verify this: it is up to the buyer.
 
-The "Last updated" date will always indicate the current version.
+# 9. Changes and contact
 
-Purgito's code is hosted on GitHub, where a public version history is maintained.
+We may update this Policy to reflect new features, technical changes or legal changes. The date and version always identify the current text, and the history of changes to the code is public on GitHub.
 
----
-
-# 9. Contact
-
-If you have questions about this Policy or want to request deletion of information related to the bot, you can contact the developer through:
-
-- Email: contacto@purgito.app.
-- The project's official Discord server (when available).
+For questions about this Policy or to request deletion of your data, write to contacto@purgito.app or use the Privacy Center. You can also drop by the support server on Discord (https://discord.gg/5U7HKyxnBv), but for matters about your data, use email or the Privacy Center, not the public chat.

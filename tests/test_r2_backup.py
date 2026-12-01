@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fake_s3 import FakeS3
@@ -20,6 +21,13 @@ import r2
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BACKUP_BUCKET = "purgito-backups"
+G = "gen2/"  # generación vigente de los backups dentro del bucket
+
+
+def bk_keys(s3):
+    """Keys de la generación vigente, sin el prefijo."""
+    return {k[len(G) :] for k in s3.keys(BACKUP_BUCKET) if k.startswith(G)}
+
 
 _spec = importlib.util.spec_from_file_location(
     "r2_backup", ROOT / "scripts" / "r2_backup.py"
@@ -32,6 +40,7 @@ _spec.loader.exec_module(r2_backup)
 def s3(monkeypatch):
     fake = FakeS3(BACKUP_BUCKET, "purgito-images", "purgito-gifs")
     monkeypatch.setattr(r2, "get_client", lambda: fake)
+    monkeypatch.setattr(r2, "get_backup_client", lambda: fake)
     monkeypatch.setenv("R2_BACKUP_BUCKET", BACKUP_BUCKET)
     return fake
 
@@ -57,8 +66,8 @@ def test_upload_sube_en_el_orden_pedido_y_solo_al_bucket_de_backups(
 
     assert rc == 0
     puts = [key for _op, _bucket, key in s3.ops("put_object")]
-    assert puts == [flags.name, db.name]  # los flags antes que la base
-    assert s3.keys(BACKUP_BUCKET) == {flags.name, db.name}
+    assert puts == [G + flags.name, G + db.name]  # los flags antes que la base
+    assert bk_keys(s3) == {flags.name, db.name}
     assert s3.keys("purgito-images") == s3.keys("purgito-gifs") == set()
     assert "OK subido" in capsys.readouterr().out
 
@@ -71,7 +80,7 @@ def test_upload_falla_con_codigo_1_si_la_subida_falla(s3, tmp_path, capsys):
 
     assert rc == 1
     assert "ERROR" in capsys.readouterr().err
-    assert s3.keys(BACKUP_BUCKET) == set()
+    assert bk_keys(s3) == set()
 
 
 def test_upload_corta_en_el_primer_error_y_no_sube_la_base(s3, tmp_path, monkeypatch):
@@ -88,7 +97,7 @@ def test_upload_corta_en_el_primer_error_y_no_sube_la_base(s3, tmp_path, monkeyp
     monkeypatch.setattr(r2, "upload_backup_file_sync", solo_la_base_sube)
 
     assert r2_backup.main(["upload", str(flags), str(db)]) == 1
-    assert s3.keys(BACKUP_BUCKET) == set()
+    assert bk_keys(s3) == set()
 
 
 def test_upload_con_un_archivo_inexistente_falla_sin_subir_nada(s3, tmp_path):
@@ -110,7 +119,7 @@ def test_upload_sin_bucket_configurado_es_un_error_no_un_exito_silencioso(
 
 
 def test_list_muestra_los_backups(s3, capsys):
-    s3.seed(BACKUP_BUCKET, "bot-20260812-031700.db", b"123")
+    s3.seed(BACKUP_BUCKET, G + "bot-20260812-031700.db", b"123")
 
     assert r2_backup.main(["list"]) == 0
     assert "bot-20260812-031700.db\t3" in capsys.readouterr().out
@@ -182,7 +191,7 @@ def test_el_script_real_arranca_y_falla_fuerte_sin_configuracion(tmp_path):
     )
 
     assert proc.returncode == 1
-    assert "R2 no está configurado" in proc.stderr
+    assert "R2 de backups no está configurado" in proc.stderr
 
 
 # ─── deploy/backup_db.sh: un backup solo local no cuenta como exitoso ─────────
@@ -226,6 +235,7 @@ def _run_backup(
         BACKUP_DIR=str(tmp_path / "backups"),
         PYTHON=str(stub),
         ENV_FILE=str(tmp_path / "sin-env"),
+        MIN_FREE_MB="1",
     )
     env.pop("BACKUP_AGE_RECIPIENTS", None)
     if bucket is not None:
@@ -440,8 +450,8 @@ def test_upload_rechaza_todo_si_un_solo_archivo_esta_en_claro(s3, tmp_path):
 
 
 def test_download_latest_elige_tambien_los_dump_age(s3, tmp_path):
-    s3.seed(BACKUP_BUCKET, "purgito-20261001-000000.dump", b"viejo")
-    s3.seed(BACKUP_BUCKET, "purgito-20261002-000000.dump.age", b"nuevo")
+    s3.seed(BACKUP_BUCKET, G + "purgito-20261001-000000.dump", b"viejo")
+    s3.seed(BACKUP_BUCKET, G + "purgito-20261002-000000.dump.age", b"nuevo")
 
     assert r2_backup.main(["download", "latest", "--dest", str(tmp_path)]) == 0
     assert (tmp_path / "purgito-20261002-000000.dump.age").read_bytes() == b"nuevo"
@@ -526,29 +536,27 @@ def test_prune_keep_menor_que_1_se_rechaza():
 
 def test_prune_cli_keep_menor_que_1_falla_sin_borrar(s3, capsys):
     for k in _nombres(3):
-        s3.seed(BACKUP_BUCKET, k, b"x")
+        s3.seed(BACKUP_BUCKET, G + k, b"x")
 
     assert r2_backup.main(["prune", "--keep", "0", "--apply"]) == 1
-    assert len(s3.keys(BACKUP_BUCKET)) == 3
+    assert len(bk_keys(s3)) == 3
 
 
 @pytest.mark.parametrize("cuantos,quedan", [(1, 1), (2, 2), (3, 2), (4, 2)])
 def test_prune_cli_apply_deja_2_y_dry_run_no_borra(s3, capsys, cuantos, quedan):
     for k in _nombres(cuantos):
-        s3.seed(BACKUP_BUCKET, k, b"x")
-    s3.seed(BACKUP_BUCKET, "bot-20260101-000000.db", b"sqlite")  # no se toca
+        s3.seed(BACKUP_BUCKET, G + k, b"x")
+    s3.seed(BACKUP_BUCKET, G + "bot-20260101-000000.db", b"sqlite")  # no se toca
 
     assert r2_backup.main(["prune"]) == 0  # dry-run
     out = capsys.readouterr().out
     assert f"R2 PRUNE: {cuantos} backup(s) válido(s)" in out
-    assert len(s3.keys(BACKUP_BUCKET)) == cuantos + 1
+    assert len(bk_keys(s3)) == cuantos + 1
 
     assert r2_backup.main(["prune", "--apply"]) == 0
     out = capsys.readouterr().out
     assert f"R2 PRUNE: {quedan} conservado(s), {cuantos - quedan} borrados" in out
-    assert s3.keys(BACKUP_BUCKET) == set(_nombres(cuantos)[-quedan:]) | {
-        "bot-20260101-000000.db"
-    }
+    assert bk_keys(s3) == set(_nombres(cuantos)[-quedan:]) | {"bot-20260101-000000.db"}
     if cuantos > 2:  # el log dice qué conservó y qué borró
         assert f"conservo {_nombres(cuantos)[-1]}" in out
         assert f"borrado {_nombres(cuantos)[0]}" in out
@@ -557,33 +565,35 @@ def test_prune_cli_apply_deja_2_y_dry_run_no_borra(s3, capsys, cuantos, quedan):
 def test_prune_cli_prefix_acota_a_unos_objetos_de_prueba(s3):
     reales = _nombres(3)
     for k in reales:
-        s3.seed(BACKUP_BUCKET, k, b"real")
+        s3.seed(BACKUP_BUCKET, G + k, b"real")
     pruebas = [f"purgito-zztest-{i}.dump.age" for i in range(4)]
     for k in pruebas:
-        s3.seed(BACKUP_BUCKET, k, b"prueba")
+        s3.seed(BACKUP_BUCKET, G + k, b"prueba")
 
     assert r2_backup.main(["prune", "--prefix", "purgito-zztest-", "--apply"]) == 0
 
-    assert s3.keys(BACKUP_BUCKET) == set(reales) | set(pruebas[-2:])
+    assert bk_keys(s3) == set(reales) | set(pruebas[-2:])
 
 
 def test_delete_backup_solo_acepta_keys_de_backup(s3):
-    s3.seed(BACKUP_BUCKET, "purgito-20261001-000000.dump.age", b"x")
+    s3.seed(BACKUP_BUCKET, G + "purgito-20261001-000000.dump.age", b"x")
 
     for malo in ("../x", "gifs/ab/x.gif", "imagen.png", "purgito-x/../../y"):
-        with pytest.raises(r2.BackupError, match="no parece un backup"):
+        with pytest.raises(r2.BackupError, match="no parece un backup|no válida"):
             r2.delete_backup_sync(malo)
     r2.delete_backup_sync("purgito-20261001-000000.dump.age")
-    assert s3.keys(BACKUP_BUCKET) == set()
+    assert bk_keys(s3) == set()
 
 
 @needs_shell_tools
-def test_backup_db_poda_r2_con_keep_last_y_falla_si_la_poda_falla(tmp_path, age_keys):
+def test_backup_db_poda_r2_diaria_y_semanal_y_falla_si_la_poda_falla(
+    tmp_path, age_keys
+):
     log = tmp_path / "args.log"
     # el stub es el intérprete: recibe (uploader, subcomando, ...)
     stub = (
         f'#!/bin/bash\nprintf "%s\\n" "$@" >> "{log}"\n'
-        '[ "$2" = prune ] && { echo "poda caída" >&2; exit 1; }\nexit 0\n'
+        '[ "$2" = prune-gfs ] && { echo "poda caída" >&2; exit 1; }\nexit 0\n'
     )
 
     proc = _run_backup(tmp_path, stub, recipients=age_keys[1])
@@ -592,10 +602,89 @@ def test_backup_db_poda_r2_con_keep_last_y_falla_si_la_poda_falla(tmp_path, age_
     assert "no se pudo podar" in proc.stderr
     assert "OK backup -> " in proc.stdout  # el de hoy sí quedó subido
     llamadas = log.read_text().splitlines()
-    i = llamadas.index("prune")
-    # por cantidad (default 2), no por días
-    assert llamadas[i : i + 4] == ["prune", "--keep", "2", "--apply"]
-    assert "--days" not in llamadas
+    i = llamadas.index("prune-gfs")
+    # 7 diarios + 2 semanales, nada de 14 días o más; ya no es "los N últimos"
+    assert llamadas[i : i + 10] == [
+        "prune-gfs",
+        "--daily",
+        "7",
+        "--weekly",
+        "2",
+        "--max-age-days",
+        "14",
+        "--min-age-days",
+        "6",
+        "--apply",
+    ]
+    assert "--keep" not in llamadas
+
+
+@needs_shell_tools
+@pytest.mark.parametrize(
+    "var,valor",
+    [
+        ("R2_KEEP_DAILY", "0"),
+        ("R2_KEEP_DAILY", "x"),
+        ("BACKUP_MAX_AGE_DAYS", "0"),
+        ("R2_KEEP_WEEKLY", "-1"),
+        ("R2_KEEP_DAILY", "15"),
+    ],
+)
+def test_backup_db_rechaza_retencion_r2_invalida_sin_hacer_backup(
+    tmp_path, age_keys, var, valor
+):
+    proc = _run_backup(
+        tmp_path, "#!/bin/bash\nexit 0\n", recipients=age_keys[1], **{var: valor}
+    )
+    assert proc.returncode != 0
+    assert "No se hizo backup" in proc.stderr
+    assert not list((tmp_path / "backups").glob("purgito-2*"))
+
+
+@needs_shell_tools
+def test_backup_db_avisa_por_webhook_cuando_falla_y_no_filtra_la_url(
+    tmp_path, age_keys
+):
+    """BACKUP_ALERT_WEBHOOK recibe un aviso (sin secretos) si el backup falla; si el
+    webhook está caído el resultado del backup no cambia."""
+    curl_log = tmp_path / "curl.log"
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake_curl = bindir / "curl"
+    fake_curl.write_text(f'#!/bin/bash\nprintf "%s\\n" "$@" >> "{curl_log}"\nexit 22\n')
+    fake_curl.chmod(0o755)
+    url = "https://discord.example/api/webhooks/123/SECRETO"
+
+    proc = _run_backup(
+        tmp_path,
+        "#!/bin/bash\necho 'R2 caído' >&2\nexit 1\n",
+        recipients=age_keys[1],
+        BACKUP_ALERT_WEBHOOK=url,
+        PATH=f"{bindir}:{os.environ['PATH']}",
+    )
+
+    assert proc.returncode == 1  # el curl roto no lo cambia
+    assert "FALLÓ" in curl_log.read_text()
+    assert "SECRETO" not in proc.stdout + proc.stderr
+
+
+@needs_shell_tools
+def test_backup_db_no_avisa_si_todo_sale_bien(tmp_path, age_keys):
+    curl_log = tmp_path / "curl.log"
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake_curl = bindir / "curl"
+    fake_curl.write_text(f'#!/bin/bash\nprintf "x" >> "{curl_log}"\n')
+    fake_curl.chmod(0o755)
+    proc = _run_backup(
+        tmp_path,
+        "#!/bin/bash\nexit 0\n",
+        recipients=age_keys[1],
+        BACKUP_ALERT_WEBHOOK="https://discord.example/api/webhooks/1/x",
+        PATH=f"{bindir}:{os.environ['PATH']}",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert not curl_log.exists()
 
 
 # ─── deploy/backup_db.sh: retención local KEEP_LAST=2 y logs ──────────────────
@@ -615,10 +704,10 @@ def _dump_age(d):
     return sorted(p.name for p in d.glob("purgito-*.dump.age"))
 
 
+# Fechas relativas a hoy (1 a 3 días): el tope de edad de la poda local (13 días) no entra en juego.
 PREVIOS = [
-    "purgito-20260101-000000.dump.age",
-    "purgito-20260108-000000.dump.age",
-    "purgito-20260115-000000.dump.age",
+    f"purgito-{(datetime.now(timezone.utc) - timedelta(days=d)).strftime('%Y%m%d')}-000000.dump.age"
+    for d in (3, 2, 1)
 ]
 
 
@@ -644,7 +733,11 @@ def test_backup_db_local_conserva_como_maximo_2_con_el_nuevo(
 
 @needs_shell_tools
 def test_backup_db_local_nunca_deja_mas_de_2_ni_siquiera_con_muchos(tmp_path, age_keys):
-    nombres = [f"purgito-2026{m:02d}01-000000.dump.age" for m in range(1, 10)]
+    hoy = datetime.now(timezone.utc)
+    nombres = [
+        f"purgito-{(hoy - timedelta(days=d)).strftime('%Y%m%d')}-000000.dump.age"
+        for d in range(9, 0, -1)  # 9 copias de hace 1 a 9 días: dentro del tope de edad
+    ]
     d = _backups_previos(tmp_path, nombres)
 
     proc = _run_backup(tmp_path, "#!/bin/bash\nexit 0\n", recipients=age_keys[1])
@@ -730,3 +823,216 @@ def test_backup_db_avisa_si_queda_un_retention_days_viejo(tmp_path, age_keys):
 
     assert proc.returncode == 0, proc.stderr
     assert "RETENTION_DAYS ya no se usa" in proc.stderr
+
+
+# ─── token de backups independiente ──────────────────────────────────────────
+
+
+def _reset_backup_client(monkeypatch):
+    monkeypatch.setattr(r2, "_backup_client", None)
+    monkeypatch.setattr(r2, "_backup_checked", False)
+
+
+def test_el_token_de_imagenes_no_sirve_para_los_backups(monkeypatch):
+    """Sin R2_BACKUP_ACCESS_KEY_ID/SECRET no hay cliente de backups, aunque estén las
+    credenciales de imágenes y GIFs: nunca se cae en ellas."""
+    _reset_backup_client(monkeypatch)
+    monkeypatch.setenv("R2_ENDPOINT_URL", "https://example.r2.cloudflarestorage.com")
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "img-key")
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "img-secret")
+    monkeypatch.delenv("R2_BACKUP_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("R2_BACKUP_SECRET_ACCESS_KEY", raising=False)
+    monkeypatch.setenv("R2_BACKUP_BUCKET", BACKUP_BUCKET)
+    assert r2.get_backup_client() is None
+    assert r2.backups_available() is False
+    with pytest.raises(r2.BackupError, match="no se usa para los backups"):
+        r2.list_backups_sync()
+
+
+def test_el_cliente_de_backups_usa_solo_sus_credenciales(monkeypatch):
+    _reset_backup_client(monkeypatch)
+    monkeypatch.setenv("R2_ENDPOINT_URL", "https://example.r2.cloudflarestorage.com")
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "img-key")
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "img-secret")
+    monkeypatch.setenv("R2_BACKUP_ACCESS_KEY_ID", "bak-key")
+    monkeypatch.setenv("R2_BACKUP_SECRET_ACCESS_KEY", "bak-secret")
+    client = r2.get_backup_client()
+    assert client is not None
+    assert client._request_signer._credentials.access_key == "bak-key"
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["../x", "purgito-1/../2", "ledger/", "ledger/a/b", "images/a.png", "/purgito-x"],
+)
+def test_delete_backup_rechaza_keys_que_no_son_backups(s3, key):
+    with pytest.raises(r2.BackupError):
+        r2.delete_backup_sync(key)
+
+
+# ─── retención diaria + semanal (política de privacidad: máximo 14 días) ─────
+
+
+_NOW = datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc)  # jueves
+
+
+def _dump(dt, ext=".dump.age"):
+    return _b("purgito-" + dt.strftime("%Y%m%d-%H%M%S") + ext)
+
+
+def _diarios(dias, hora=3):
+    return [
+        _dump((_NOW - timedelta(days=d)).replace(hour=hora, minute=17, second=1))
+        for d in range(dias)
+    ]
+
+
+def test_gfs_con_backups_diarios_deja_7_diarios_y_2_domingos_y_nada_de_14_dias():
+    backups = _diarios(30)
+    valid, kept, victims = r2_backup.prune_plan_gfs(backups, _NOW)
+    ages = [(_NOW - r2_backup.backup_time(k)).days for k in kept]
+    assert max(ages) < 14
+    assert len(kept) <= 9
+    # los 7 días más recientes están
+    assert all(
+        _dump(_NOW.replace(hour=3, minute=17, second=1) - timedelta(days=d))[0] in kept
+        for d in range(7)
+    )
+    # los dos domingos (8 y 1 de noviembre)
+    assert "purgito-20261108-031701.dump.age" in kept
+    assert "purgito-20261101-031701.dump.age" in kept
+    assert set(kept) | set(victims) == set(valid)
+    assert not set(kept) & set(victims)
+
+
+def test_gfs_nunca_conserva_nada_de_14_dias_o_mas_aunque_sea_domingo():
+    backups = _diarios(20)
+    _valid, kept, _victims = r2_backup.prune_plan_gfs(backups, _NOW)
+    for k in kept:
+        assert _NOW - r2_backup.backup_time(k) < timedelta(days=14)
+
+
+def test_gfs_se_niega_a_podar_si_el_mas_nuevo_ya_es_viejo():
+    backups = [_dump(_NOW - timedelta(days=15)), _dump(_NOW - timedelta(days=20))]
+    with pytest.raises(r2_backup.PrunePlanError):
+        r2_backup.prune_plan_gfs(backups, _NOW)
+
+
+def test_gfs_el_mas_nuevo_siempre_se_conserva_y_pocos_backups_no_borran_nada():
+    backups = _diarios(3)
+    _valid, kept, victims = r2_backup.prune_plan_gfs(backups, _NOW)
+    assert victims == [] and len(kept) == 3
+
+
+def test_gfs_con_varios_backups_el_mismo_dia_deja_el_mas_reciente():
+    a = _dump(_NOW.replace(hour=1, minute=0))
+    b = _dump(_NOW.replace(hour=2, minute=0))
+    _valid, kept, victims = r2_backup.prune_plan_gfs([a, b], _NOW)
+    assert kept == [b[0]] and victims == [a[0]]
+
+
+def test_gfs_no_toca_lo_que_no_es_un_backup_de_purgito_ni_los_sin_fecha():
+    backups = _diarios(10) + [
+        _b("privacy-prefs.csv.age"),
+        _b("luks-header-20261105.img.age"),
+        _b("purgito-sin-fecha.dump.age"),
+    ]
+    valid, kept, victims = r2_backup.prune_plan_gfs(backups, _NOW)
+    assert "privacy-prefs.csv.age" not in valid
+    assert "purgito-sin-fecha.dump.age" in kept
+    assert "purgito-sin-fecha.dump.age" not in victims
+
+
+@pytest.mark.parametrize(
+    "daily,weekly,age", [(0, 2, 14), (7, -1, 14), (7, 2, 0), (15, 2, 14)]
+)
+def test_gfs_parametros_invalidos_se_rechazan(daily, weekly, age):
+    with pytest.raises(ValueError):
+        r2_backup.prune_plan_gfs(_diarios(3), _NOW, daily, weekly, age)
+
+
+def test_gfs_cli_apply_borra_solo_los_victimas_y_dry_run_no_borra(s3, capsys):
+    ahora = datetime.now(timezone.utc)
+    for d in range(20):
+        s3.seed(BACKUP_BUCKET, G + _dump(ahora - timedelta(days=d))[0])
+    s3.seed(BACKUP_BUCKET, G + "privacy-prefs.csv.age")
+    antes = len(bk_keys(s3))
+    assert r2_backup.main(["prune-gfs"]) == 0
+    assert len(bk_keys(s3)) == antes
+    assert r2_backup.main(["prune-gfs", "--apply"]) == 0
+    quedan = bk_keys(s3)
+    assert "privacy-prefs.csv.age" in quedan
+    assert len(quedan) <= 9 + 1
+
+
+def test_check_falla_si_el_ultimo_backup_es_viejo(s3):
+    ahora = datetime.now(timezone.utc)
+    s3.seed(BACKUP_BUCKET, G + _dump(ahora - timedelta(hours=60))[0])
+    assert r2_backup.main(["check", "--max-age-hours", "36"]) == 1
+    s3.seed(BACKUP_BUCKET, G + _dump(ahora - timedelta(hours=2))[0])
+    assert r2_backup.main(["check", "--max-age-hours", "36"]) == 0
+
+
+def test_check_falla_sin_backups(s3):
+    assert r2_backup.main(["check"]) == 1
+
+
+def _ledger_key(dt):
+    return "ledger/privacy-ledger-" + dt.strftime("%Y%m%dT%H%M%S") + "Z.jsonl.age"
+
+
+def test_ledger_prune_borra_lo_vencido_pero_conserva_las_3_mas_nuevas():
+    viejos = [
+        (_ledger_key(_NOW - timedelta(days=20, hours=h)), 5, None) for h in range(6)
+    ]
+    keys, kept, victims = r2_backup.prune_plan_ledger(viejos, _NOW)
+    assert len(kept) == 3 and len(victims) == 3
+    assert set(kept) == set(sorted(k for k, _s, _m in viejos)[-3:])
+
+
+def test_ledger_prune_adelgaza_conservando_recientes_una_por_hora_y_una_por_dia():
+    items = [
+        (_ledger_key(_NOW - timedelta(minutes=5 * n)), 5, None)
+        for n in range(12 * 24 * 14)  # 14 días a ritmo de 5 min
+    ]
+    keys, kept, victims = r2_backup.prune_plan_ledger(items, _NOW)
+    assert len(keys) == len(kept) + len(victims)
+    ages = sorted(_NOW - r2_backup.ledger_time(k) for k in kept)
+    assert len(kept) <= 140
+    # las últimas 6 h, completas (cada 5 min)
+    assert sum(1 for a in ages if a < timedelta(hours=6)) == 72
+    # entre 6 y 48 h: a lo sumo una por hora UTC; después, a lo sumo una por día UTC
+    horas = {}
+    for k in kept:
+        t = r2_backup.ledger_time(k)
+        if timedelta(hours=6) <= _NOW - t < timedelta(hours=48):
+            horas[(t.date(), t.hour)] = horas.get((t.date(), t.hour), 0) + 1
+    assert horas and max(horas.values()) == 1
+    # siempre quedan las 3 más recientes y la más nueva de cada día
+    assert set(sorted(keys)[-3:]) <= set(kept)
+    # lo conservado es siempre lo más nuevo de su franja: ninguna víctima es más nueva que su sustituta
+    assert max(r2_backup.ledger_time(k) for k in victims) < _NOW - timedelta(hours=6)
+
+
+def test_ledger_prune_max_delete_acota_cada_pasada(s3):
+    for n in range(40):
+        s3.seed(
+            BACKUP_BUCKET,
+            G
+            + _ledger_key(
+                datetime.now(timezone.utc) - timedelta(days=3, minutes=5 * n)
+            ),
+            b"x",
+        )
+    antes = len(s3.ops("delete_object"))
+    assert (
+        r2_backup.main(["prune-ledger", "--apply", "--thin", "--max-delete", "5"]) == 0
+    )
+    assert len(s3.ops("delete_object")) - antes == 5
+
+
+def test_ledger_prune_no_borra_lo_reciente_ni_otras_keys():
+    items = [(_ledger_key(_NOW - timedelta(hours=h)), 5, None) for h in range(48)]
+    items += [("privacy-prefs.csv.age", 5, None), ("ledger/otra-cosa.txt", 5, None)]
+    _keys, _kept, victims = r2_backup.prune_plan_ledger(items, _NOW)
+    assert victims == []

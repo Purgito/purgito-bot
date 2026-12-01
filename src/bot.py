@@ -16,6 +16,7 @@ from discord.ext import commands
 import config  # ejecuta load_dotenv() al importarse
 import i18n
 import r2
+import privacy_guard
 import webapi
 from studio import runtime as studio_runtime
 from observability import events as obs_events
@@ -45,7 +46,6 @@ EXTENSIONS = [
     "cogs.premium",  # primero: expone is_premium_guild al resto
     "cogs.chat",
     "cogs.gifs",
-    "cogs.memes",
     "cogs.youtube",
     "cogs.twitch",
     "cogs.rss",
@@ -73,6 +73,10 @@ class PurgitoBot(commands.Bot):
         except Exception as exc:
             obs_hooks.db_connection_failed(exc, "init_db")
             raise
+        # Antes de cargar nada: una base restaurada sin reconciliar NO arranca (ver privacy_guard).
+        reason = await privacy_guard.check_startup()
+        log.info("privacy_guard: %s", reason)
+        await privacy_guard.beat()
         await self.tree.set_translator(i18n.CommandTranslator())
         for extension in EXTENSIONS:
             await self.load_extension(extension)
@@ -93,13 +97,12 @@ class PurgitoBot(commands.Bot):
 
 async def get_prefix(_bot: commands.Bot, message: discord.Message) -> list[str]:
     """Símbolo (custom por guild, default "!") + prefijo de palabra fijo
-    ("purgito ", de config.BOT_TRIGGER_NAME) -- mismo trigger que ya usa el
-    texto de memes ("purgito generar"), así no hay un segundo concepto de
-    "palabra mágica" por separado. Fuera de un guild (DM) solo el símbolo
+    ("purgito ", de config.BOT_TRIGGER_NAME), así hay un solo concepto de
+    "palabra mágica". Fuera de un guild (DM) solo el símbolo
     default: no hay guild_id para resolver un custom_prefix.
 
     El prefijo de palabra se busca sin importar mayúsculas/minúsculas (igual
-    que is_meme_trigger en cogs/memes.py) pero se devuelve con el casing
+    que el resto de triggers de texto) pero se devuelve con el casing
     exacto que escribió el usuario ("Purgito dl", "PURGITO dl", etc.):
     discord.py compara cada prefijo devuelto contra message.content con un
     startswith case-sensitive, así que un "purgito " fijo en minúsculas
@@ -326,6 +329,14 @@ if __name__ == "__main__":
         sys.exit(1)
     try:
         asyncio.run(_main())
+    except privacy_guard.RestoreNotReconciled as exc:
+        log.critical(
+            "ARRANQUE RECHAZADO por la guardia de privacidad: %s. "
+            "No se reintenta solo (código %d).",
+            exc,
+            privacy_guard.EXIT_CODE,
+        )
+        sys.exit(privacy_guard.EXIT_CODE)
     except discord.errors.LoginFailure:
         log.critical("Token inválido. Verifica DISCORD_TOKEN en .env.")
         sys.exit(1)

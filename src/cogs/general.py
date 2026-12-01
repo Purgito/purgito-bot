@@ -3,6 +3,7 @@
 import logging
 
 import discord
+import generation
 from discord import app_commands
 from discord.ext import commands, tasks
 
@@ -22,6 +23,7 @@ from db import (
     purge_expired_revoked_sessions,
     purge_expired_shared_embeds,
     purge_guild_data,
+    purge_expired_corpus,
     purge_expired_deletion_tombstones,
     purge_old_audit_log_entries,
     release_gif_reference,
@@ -235,6 +237,23 @@ class General(commands.Cog):
                     "guild_cleanup: %d entrada(s) de audit_log vencidas borradas",
                     stale_audit,
                 )
+            corpus_days = env_int("CORPUS_RETENTION_DAYS", 30)
+            gif_days = env_int("GIF_SENDER_RETENTION_DAYS", 180)
+            aged = await purge_expired_corpus(corpus_days, gif_days=gif_days)
+            if aged["guild_ids"] or aged["gif_senders"]:
+                log.info(
+                    "guild_cleanup: retención (%d días mensajes, %d días remitentes de GIF): "
+                    "%d mensaje(s), %d de estilo y %d remitente(s) de GIF vencidos borrados "
+                    "(mensajes/estilo en %d servidor(es))",
+                    corpus_days,
+                    gif_days,
+                    aged["corpus_messages"],
+                    aged["user_corpus"],
+                    aged["gif_senders"],
+                    len(aged["guild_ids"]),
+                )
+                for gid in aged["guild_ids"]:
+                    generation.reset_guild_caches(gid)
             retention = env_int("GUILD_DATA_RETENTION_DAYS", 30)
             expired = await get_expired_departures(retention)
             if not expired:
@@ -294,7 +313,7 @@ class General(commands.Cog):
                                 item["content_hash"], item["url"]
                             )
                         if images_ok and not rejoined:
-                            # Imágenes del pool de memes + las que el panel
+                            # Imágenes del pool heredado + las que el panel
                             # subió para embeds/anuncios: las dos viven en R2
                             # bajo {guild_id}/ y ninguna otra fila las borraba.
                             image_urls = await list_image_urls(guild_id)

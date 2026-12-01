@@ -27,7 +27,6 @@ Guía completa para levantar Purgito de cero. Cubre setup local para desarrollo 
 4. [Variables de entorno — referencia completa](#4-variables-de-entorno--referencia-completa)
 5. [Servicios opcionales](#5-servicios-opcionales)
    - [Cloudflare R2 (imágenes, GIFs y backups)](#cloudflare-r2-imágenes-gifs-y-backups)
-   - [Groq (captions de memes con IA)](#groq-captions-de-memes-con-ia)
    - [cobalt (respaldo de `!dl`)](#cobalt-respaldo-de-dl)
 6. [Correr en desarrollo](#6-correr-en-desarrollo)
 7. [Deploy en producción](#7-deploy-en-producción)
@@ -87,8 +86,8 @@ explicación, ver `MIGRATION.md`.
       `pg_restore`, siguiendo `docs/POSTGRES.md` § Preparar una base nueva y
       § Restaurar. La clave privada de age se trae temporalmente desde fuera
       del servidor. **Siempre** termina con
-      `scripts/reapply_deletions.py --apply` antes de arrancar el bot: vuelve a
-      aplicar los borrados (`/borrar_mis_datos`) posteriores al backup.
+      `scripts/reapply_deletions.py --ledger - --apply < registro.jsonl` antes de arrancar el bot: vuelve a
+      aplicar los borrados (la eliminación de datos (Centro de Privacidad)) posteriores al backup.
 - [ ] Poner `DATABASE_URL`, `R2_BACKUP_BUCKET` y `BACKUP_AGE_RECIPIENTS` en el
       `.env` e instalar el cron de backups (ver § Backups de PostgreSQL).
 
@@ -301,10 +300,8 @@ HOME_GUILD_ID=
 # pueden tardar hasta 1 hora en aparecer globalmente.
 GUILD_ID=
 
-# Nombre con el que se activa el trigger de memes por texto plano y el prefijo de
-# palabra de los comandos de texto.
-# Ej: con "purgito", escribir "purgito generar" en un reply a una imagen genera un
-# meme y "purgito dl <link>" descarga un video.
+# Prefijo de palabra de los comandos de texto.
+# Ej: con "purgito", "purgito dl <link>" descarga un video.
 # Default: purgito
 BOT_TRIGGER_NAME=purgito
 
@@ -321,15 +318,6 @@ WEB_PORT=8080
 # USER_MARKOV_TRAINING_MESSAGES y GUILD_DATA_RETENTION_DAYS viven en limits.env
 # (versionado). Un .env viejo que aún las defina sigue ganando sobre limits.env:
 # bórralas del .env para que mande el valor versionado.
-
-# ═══════════════════════════════════════════════════════════
-#  OPCIONAL — Groq (captions de memes con visión IA)
-# ═══════════════════════════════════════════════════════════
-
-# API Key de Groq para captions con llama-4-scout (modelo de visión).
-# Sin esta key los captions se generan con Markov local.
-# Obtener en: https://console.groq.com → API Keys
-GROQ_API_KEY=
 
 # ═══════════════════════════════════════════════════════════
 #  OPCIONAL — Cloudflare R2 (3 buckets: imágenes, GIFs y backups)
@@ -379,7 +367,7 @@ un backup nunca sale de su bucket.
 
 | Bucket sugerido | Variables | Acceso | Qué guarda |
 |---|---|---|---|
-| `purgito-images` | `R2_IMAGES_BUCKET`, `R2_IMAGES_PUBLIC_URL` | público (URL) | imágenes del pool de memes y subidas del editor de embeds, con keys `{guild_id}/{md5}.{ext}` |
+| `purgito-images` | `R2_IMAGES_BUCKET`, `R2_IMAGES_PUBLIC_URL` | público (URL) | imágenes subidas desde el editor de embeds, con keys `{guild_id}/{md5}.{ext}` |
 | `purgito-gifs` | `R2_GIFS_BUCKET`, `R2_GIFS_PUBLIC_URL` | público (URL) | GIFs deduplicados, con keys `gifs/<2 primeros del hash>/<sha256>.gif` |
 | `purgito-backups` | `R2_BACKUP_BUCKET` | **privado** | copias cifradas de la base (`purgito-<fecha>.dump.age`) |
 
@@ -414,14 +402,6 @@ Crear y configurar:
 7. Completa las variables `R2_*` en `.env`. El bot comprueba la configuración al
    arrancar y loguea qué falta (imágenes o GIFs sin su bucket o su URL pública se
    apagan por separado; el otro sigue funcionando).
-
-### Groq (captions de memes con IA)
-
-1. Creá cuenta en [console.groq.com](https://console.groq.com)
-2. **API Keys** → **Create API Key**
-3. Copia la key → `GROQ_API_KEY` en `.env`
-
-El bot usa `meta-llama/llama-4-scout-17b-16e-instruct` para analizar imágenes. Si la key no está o Groq falla, hace fallback automático a Markov.
 
 ### cobalt (respaldo de `!dl`)
 
@@ -950,6 +930,35 @@ sudo systemctl status bot-purg
 > Verifica `<usuario>` y `<ruta-del-checkout>` contra el servidor real
 > (`whoami`, `pwd`): cambiaron en cada migración y van a volver a cambiar.
 
+### Releases de la landing (nginx NO sirve el árbol de trabajo)
+
+`root /var/www/purgito/current;` es un symlink a `/var/www/purgito/releases/<UTC>-<sha>/`. Publicar:
+`sudo deploy/publish_landing.sh publish --ref HEAD --yes` (solo lo commiteado; comprueba antes
+`build_docs.py --check`; excluye `build_docs.py`, los `.mjs`, `pages/` y notas de diseño, que hasta ahora eran
+públicos). Deshacer: `sudo deploy/publish_landing.sh rollback --yes`. Se conservan 5 releases. Self-check sin
+root ni nginx: `bash deploy/publish_landing_test.sh`. Migración desde el árbol servido: `docs/DESPLIEGUE_PRIVACIDAD.md` § A.
+
+### Logs de nginx sin query string ni Referer
+
+El `access_log` por defecto (`combined`) guarda la petición completa y el callback OAuth llega como
+`/auth/callback?code=…&state=…`: el código de autorización quedaría 14 días en `/var/log/nginx/access.log`.
+`deploy/nginx-logging.conf` define el formato `purgito` (ruta sin parámetros, sin Referer; comprobado con
+un nginx de prueba en un puerto alto):
+
+```bash
+sudo install -m 0644 deploy/nginx-logging.conf /etc/nginx/purgito-logging.conf
+# en /etc/nginx/nginx.conf, dentro de http {} y ANTES del access_log:
+#   include /etc/nginx/purgito-logging.conf;
+#   access_log /var/log/nginx/access.log purgito;
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Lo ya escrito no se reescribe solo: los `access.log*` anteriores conservan sus query strings hasta que `logrotate`
+los elimine (`rotate 14`, ~15 días). Para quitarlos antes hay que borrar o rotar esos archivos a mano
+(decisión del titular). Después de recargar, `sudo grep -c -E '[?&]code=' /var/log/nginx/access.log` debe dar 0.
+El bot filtra además la query string de su propio access log (`QueryStringFilter`) y todos sus logs
+(`bot.log`, `events.jsonl`, `security.jsonl`) se conservan `LOG_RETENTION_DAYS` días (30 por defecto).
+
 ### Desplegar un cambio de infraestructura (systemd, nginx-adjacente)
 
 Un cambio a `deploy/bot-purg.service.template` (o a cualquier archivo que se
@@ -1076,8 +1085,8 @@ de recuperar el GIF que un servidor afectado quiso guardar originalmente
 hace es dejar de servirle contenido ajeno. Ese servidor vuelve a tener su
 propio GIF recién cuando alguien lo vuelva a postear.
 
-Nunca toca objetos referenciados por `corpus_images` (las imágenes de memes
-también pueden ser `.gif`), ni los huérfanos, que solo informa.
+Nunca toca objetos referenciados por `corpus_images` (las imágenes del pool
+heredado también pueden ser `.gif`), ni los huérfanos, que solo informa.
 
 ### Backups de PostgreSQL
 
@@ -1087,18 +1096,24 @@ en [`docs/POSTGRES.md`](docs/POSTGRES.md). Resumen operativo:
 - [`deploy/backup_db.sh`](deploy/backup_db.sh) corre por cron: `pg_dump -Fc`,
   verifica con `pg_restore --list`, **cifra con age** (`BACKUP_AGE_RECIPIENTS`, solo
   la clave pública; la privada vive fuera del servidor), sube el `.dump.age` a
-  `R2_BACKUP_BUCKET` (bucket **privado**, sin URL pública), y poda locales y de R2:
-  **se conservan como máximo 2 backups, el más reciente y el anterior** (`KEEP_LAST=2`,
-  por cantidad, no por edad). Con bucket y sin destinatarios no hace backup: no
-  sube nada en claro. Si la subida falla, la corrida termina con error y no poda nada.
+  `R2_BACKUP_BUCKET` (bucket **privado**, sin URL pública) bajo el prefijo `gen2/`
+  (`R2_BACKUP_PREFIX`; lo que hay en la raíz del bucket es la generación 1 y no se toca),
+  con su **propio token** (`R2_BACKUP_ACCESS_KEY_ID`/`R2_BACKUP_SECRET_ACCESS_KEY`), y poda
+  por separado:
+  **disco: las 2 más recientes** (`KEEP_LAST=2`); **R2: 7 diarios + 2 semanales, nada de
+  14 días o más** (`R2_KEEP_DAILY`, `R2_KEEP_WEEKLY`, `BACKUP_MAX_AGE_DAYS`). Con bucket y
+  sin destinatarios no hace backup: no sube nada en claro. Si la subida falla, la corrida
+  termina con error, no poda nada y avisa a `BACKUP_ALERT_WEBHOOK` si está definido.
   Lee `DATABASE_URL`, `R2_BACKUP_BUCKET` y `BACKUP_AGE_RECIPIENTS` del `.env` del repo
   (cron no lo carga).
-- Cron **semanal** (domingo 03:17 UTC): `17 3 * * 0 /ruta/purgito-bot/deploy/backup_db.sh >> ~/purgito-bot-backups/backup.log 2>&1`
+- Cron **diario** (03:17 UTC): `17 3 * * * /ruta/purgito-bot/deploy/backup_db.sh >> ~/purgito-bot-backups/backup.log 2>&1`
+- Registro de eliminaciones fuera de la base (cron horario, `deploy/export_ledger.sh`): ver `docs/POSTGRES.md` § Registro de eliminaciones.
 - Los backups llevan el corpus y tokens de webhook: `.dump.age` 0600 en
   `~/purgito-bot-backups/` (0700).
-- Retención de R2: la aplica `r2_backup.py prune --keep 2` desde el propio script (el
-  token no puede tocar lifecycle rules). Opcional: lifecycle de 35 días o más y, si
-  usas Bucket Lock, de 7 días como máximo (detalle en `docs/POSTGRES.md` § Retención en R2).
+- Retención de R2: la aplica `r2_backup.py prune-gfs --apply` desde el propio script (el
+  token no puede tocar lifecycle rules). Reglas opcionales del dashboard compatibles
+  con la política: lifecycle de 14 días y Bucket Lock de 6 días como máximo (detalle en
+  `docs/POSTGRES.md` § Retención en R2).
 - Ver/bajar de R2: `python scripts/r2_backup.py list` y
   `python scripts/r2_backup.py download latest --dest ~/restore`.
 - Prueba de restauración (sin tocar la base activa):
@@ -1106,7 +1121,7 @@ en [`docs/POSTGRES.md`](docs/POSTGRES.md). Resumen operativo:
   `<base>_restorecheck`, ver `docs/POSTGRES.md`). `bash deploy/backup_db_test.sh`
   autoprueba los scripts (requiere `TEST_DATABASE_URL` y `age`).
 - Restaurar: ver `docs/POSTGRES.md` § Restaurar. **Siempre** termina con
-  `scripts/reapply_deletions.py --apply` antes de arrancar el bot.
+  `scripts/reapply_deletions.py --ledger - --apply < registro.jsonl` antes de arrancar el bot.
 
 **Estado del cron (2026-10-02): PENDIENTE DE VERIFICACIÓN — primer disparo automático.**
 Los backups existentes se lanzaron a mano; el primer disparo del cron es el domingo
@@ -1210,3 +1225,17 @@ dumps locales ocupan ~60 MB y `pg_wal` puede llegar a 1 GB.
 | `ModuleNotFoundError` | venv no activado o `pip install` no corrió | `source .venv/bin/activate && pip install -r requirements.txt` |
 | Bot se cae y no reinicia | `Restart=always` no está en el `.service` | Verificar el `.service` y `systemctl daemon-reload` |
 | Servicio falla con `status=203/EXEC` aunque el binario anda bien a mano | `ProtectHome`/`ReadOnlyPaths`/`ReadWritePaths`/`ProtectSystem=strict` activados -- combinación no resuelta en systemd real (ver nota en `deploy/bot-purg.service.template`) | Comentar esas 4 directivas en el unit generado, `daemon-reload` + `restart` |
+
+## Centro de Privacidad: entrada https://purgito.app/privacidad
+
+nginx redirige `/privacidad` (sin idioma) al Centro según `Accept-Language`; las políticas siguen en `/es/privacidad` y `/en/privacy`.
+Añadir dentro del `server` de purgito.app (antes de `location /`) y recargar nginx:
+
+    location = /privacidad {
+        if ($http_accept_language ~* "^en") { return 302 https://$host/en/perfil/privacidad/; }
+        return 302 https://$host/es/perfil/privacidad/;
+    }
+
+Despliegue de la Fase 2 (orden): respaldo (`systemctl start purgito-backup`) → `git merge --ff-only` → reiniciar `bot-purg`
+(crea `privacy_rights_requests` y `corpus_messages.author_id`) → `scripts/migrate_corpus_authors.py` (dry-run y luego `--apply`) →
+reiniciar `bot-purg` otra vez para reconstruir las cachés de Markov → comprobar el Centro.
