@@ -7,6 +7,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# SALUD_TANG_URL=<url del servidor Tang del host>; el archivo es opcional (el guion inicial lo tolera).
+EnvironmentFile=-/etc/purgito-alertas/salud.env
 User=root
 ExecStart=/usr/bin/python3 -I /opt/purgito-backup/scripts/purgito_salud.py
 TimeoutStartSec=5min

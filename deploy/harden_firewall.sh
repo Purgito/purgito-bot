@@ -1,7 +1,8 @@
 #!/bin/bash
 # Firewall (UFW) para el servidor de Purgito. Necesita sudo. Idempotente.
 #
-#   sudo deploy/harden_firewall.sh [subred_privada_del_proveedor]    # default: 10.203.0.0/24
+#   sudo deploy/harden_firewall.sh [subred_privada_del_proveedor]    # p. ej. 10.0.0.0/24
+#   (sin argumento se usa $PURGITO_PRIVATE_SUBNET; si tampoco está definida, el script se detiene)
 #
 # Política: todo lo entrante cerrado, salvo
 #   - la interfaz tailscale0 (SSH y administración por Tailscale),
@@ -17,7 +18,11 @@
 # El script NO lo cancela por ti.
 set -euo pipefail
 
-lan="${1:-10.203.0.0/24}"
+lan="${1:-${PURGITO_PRIVATE_SUBNET:-}}"
+if [ -z "$lan" ]; then
+    echo "Falta la subred privada del proveedor: pásala como argumento o define PURGITO_PRIVATE_SUBNET (p. ej. 10.0.0.0/24)." >&2
+    exit 2
+fi
 
 ufw default deny incoming
 ufw default allow outgoing

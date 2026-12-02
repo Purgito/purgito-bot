@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -219,6 +220,7 @@ def test_on_message_blocks_interaction_excluded_user(memory_db):
 
         msg = MagicMock()
         msg.id = 992
+        msg.created_at = datetime.now(timezone.utc)
         msg.guild.id = guild_id
         msg.channel = channel
         msg.author.bot = False

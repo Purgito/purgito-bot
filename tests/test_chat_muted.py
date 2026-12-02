@@ -9,6 +9,7 @@ simula con un fake mínimo, y el flujo async se ejecuta con asyncio.run.
 """
 
 import asyncio
+from datetime import datetime, timezone
 import io
 import itertools
 from types import SimpleNamespace
@@ -31,6 +32,9 @@ class FakeMessage:
         # deduplica por message.id (ver _recent_message_ids en cogs/chat.py),
         # así que dos FakeMessage con el mismo id se pisarían entre sí.
         self.id = next(_next_message_id)
+        # discord.Message.created_at es siempre un datetime con zona UTC; el aprendizaje
+        # lo compara contra la retención (cogs/chat.py:_save_message_to_corpus).
+        self.created_at = datetime.now(timezone.utc)
         self.author = SimpleNamespace(
             bot=False,
             id=5,

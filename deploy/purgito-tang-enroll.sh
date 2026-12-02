@@ -7,9 +7,11 @@
 # Probado antes en el laboratorio (~/purgito-lab): bind = PBKDF2 (1000 it.), sin Argon2, <500 MB de RAM.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "ejecútalo con sudo"; exit 1; }
-CONF=/etc/purgito-vault.conf; [ -r "$CONF" ] && . "$CONF"
+CONF=/etc/purgito-vault.conf
+# shellcheck source=/dev/null  # configuración del operador en tiempo de ejecución
+[ -r "$CONF" ] && . "$CONF"
 IMG="${PV_IMG:?falta PV_IMG}"; TOOL=/opt/purgito-vault/purgito-vault
-URL="${PV_TANG_URL:-http://10.203.0.1:7500}"
+URL="${PV_TANG_URL:?falta PV_TANG_URL: URL del servidor Tang (p. ej. http://tang.example.internal:7500); puede ir en /etc/purgito-vault.conf}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 slots() { cryptsetup luksDump --dump-json-metadata "$IMG" | python3 -I -c '
 import json,sys; m=json.load(sys.stdin); print(" ".join(sorted(m["keyslots"])))'; }

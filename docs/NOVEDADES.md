@@ -1,6 +1,6 @@
 # Novedades
 
-**Última actualización:** 18 de noviembre de 2026
+**Última actualización:** 1 de diciembre de 2026
 
 Un resumen de las funciones nuevas, mejoras y arreglos de Purgito, en
 lenguaje simple. El detalle técnico completo, para quien quiera leerlo,
@@ -68,6 +68,7 @@ vive en el [repositorio en GitHub](https://github.com/Purgito/purgito-bot).
 - El Historial de cambios ahora muestra el valor anterior en los ajustes de un solo valor: prefijo de comandos, rol de Gestor, parámetros del chat (globales y por canal), canal de novedades y estilo del bot.
 
 ### Corregido
+- Cualquier persona puede entrar al Centro de Privacidad con su cuenta de Discord para descargar sus datos, excluirse del aprendizaje o pedir su eliminación, aunque no administre ningún servidor. Antes solo podían entrar quienes administraban uno. El Centro también aparece ahora en el menú **Recursos**.
 - Los GIFs guardados antes del último cambio de almacenamiento que ya no se podían abrir se quitaron de la colección del servidor. Si alguien vuelve a compartir uno de esos GIFs, ahora se guarda bien en vez de quedar con un enlace roto.
 - El módulo YouTube del dashboard mostraba un error ("emptyState is not defined") en vez de la lista de suscripciones.
 - Estadísticas mostraba todos los canales de texto como "leídos" aunque solo unos pocos estuvieran habilitados para aprender.

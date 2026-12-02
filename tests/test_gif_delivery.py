@@ -12,6 +12,7 @@ Verifica:
 """
 
 import asyncio
+from datetime import datetime, timezone
 import io
 from types import SimpleNamespace
 
@@ -78,6 +79,9 @@ class FakeChannel:
 class FakeMessage:
     def __init__(self, content="hola", channel_id=10, guild_id=_GUILD):
         self.id = 999
+        # discord.Message.created_at es siempre un datetime con zona UTC; el aprendizaje
+        # lo compara contra la retención (cogs/chat.py:_save_message_to_corpus).
+        self.created_at = datetime.now(timezone.utc)
         self.content = content
         self.guild = SimpleNamespace(id=guild_id, name="Guild")
         self.channel = FakeChannel(channel_id=channel_id)

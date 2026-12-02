@@ -38,7 +38,10 @@ STATE = os.path.join(STATE_DIR, "estado.json")
 MAINT = os.path.join(STATE_DIR, "mantenimiento-hasta")
 VAULT_MNT = "/srv/purgito"
 VAULT_TOOL = "/opt/purgito-vault/purgito-vault"
-TANG_ADV = os.environ.get("SALUD_TANG_URL", "http://10.203.0.1:7500") + "/adv"
+# URL del servidor Tang del host (p. ej. http://tang.example.internal:7500), definida en el entorno
+# del servicio (ver EnvironmentFile en purgito-salud.service). Sin ella no se puede comprobar Tang.
+TANG_URL = os.environ.get("SALUD_TANG_URL", "").rstrip("/")
+TANG_ADV = TANG_URL + "/adv" if TANG_URL else ""
 UNITS = {
     "postgresql@18-main.service": "PostgreSQL",
     "bot-purg.service": "el bot",
@@ -80,6 +83,8 @@ def http_status(host: str, port: int, path: str, timeout: float = 5) -> int | No
 
 
 def tang_responde() -> bool:
+    if not TANG_ADV:  # SALUD_TANG_URL sin definir: no hay a dónde preguntar
+        return False
     try:
         with urllib.request.urlopen(TANG_ADV, timeout=5) as r:
             return r.status == 200 and b"payload" in r.read(4096)
@@ -113,7 +118,13 @@ def check(state: dict) -> dict[str, str]:
         )
         if not tang_ok:
             p["tang"] = (
-                "El servidor Tang del host (10.203.0.1:7500) no responde: el desbloqueo automático no puede abrir la bóveda."
+                "El servidor Tang del host "
+                + (
+                    f"({TANG_URL}) no responde"
+                    if TANG_URL
+                    else "no está configurado (SALUD_TANG_URL sin definir)"
+                )
+                + ": el desbloqueo automático no puede abrir la bóveda."
             )
         if auto == "enabled":
             show = dict(

@@ -2,6 +2,7 @@
 manejadores de edición/borrado masivo/canal eliminado y restore que exige el registro."""
 
 import asyncio
+from datetime import datetime, timezone
 import importlib.util
 import os
 import pathlib
@@ -137,6 +138,7 @@ def test_privacidad_bloquea_el_aprendizaje_por_todas_las_rutas(memory_db):
                 channel=SimpleNamespace(id=5),
                 author=SimpleNamespace(id=31, display_name="x"),
                 content="una frase larga suficiente para entrar al corpus",
+                created_at=datetime.now(timezone.utc),
             )
             assert await cog._save_message_to_corpus(guild, msg) == "discarded"
         assert await generation.generate_markov_for_user(900, 31) is None
@@ -161,6 +163,7 @@ def test_privacidad_bloquea_el_aprendizaje_por_todas_las_rutas(memory_db):
             channel=SimpleNamespace(id=5),
             author=SimpleNamespace(id=31, display_name="x"),
             content="una frase larga suficiente para entrar al corpus",
+            created_at=datetime.now(timezone.utc),
         )
         assert await cog._save_message_to_corpus(900, msg) == "saved"
 

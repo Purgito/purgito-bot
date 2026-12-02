@@ -21,6 +21,30 @@ un servidor de Discord, en lenguaje simple, vive en `docs/NOVEDADES.md`
 - Studio: vista **Comandos**, un explorador completo del uso real de cada comando (`!gif`, `!dl`, `/imitar`…): ranking con búsqueda, filtro por tipo, varios órdenes y cambio frente al período anterior, y ficha con historial por hora/día (con los huecos de cobertura sin rellenar), resultado, latencia y de cuántos servidores depende. Nuevo endpoint de solo lectura `GET /internal/studio/commands` (mismo gate, período y filtros que `/report`) que aprovecha la tabla `studio_usage` existente: sin esquema nuevo, sin métricas nuevas y sin identificar servidores (solo cuántos son y qué fracción aporta cada uno). El panel lo reenvía con la misma autenticación de servicio y las mismas protecciones de Access que `/report`. El explorador antiguo de Funciones se sustituye por los cinco comandos más usados y un acceso a la vista nueva.
 
 ### Fixed
+- **Centro de Privacidad accesible a cualquier cuenta de Discord (D1, auditoría 2026-12-01).** `_auth_callback` rechazaba el
+  login de toda cuenta sin Gestionar servidor/Administrador/propietario en algún servidor (`no_manageable_guilds`), de modo que
+  las personas cuyos datos se tratan —miembros comunes— no podían usar el Centro. Ahora se separa autenticación y
+  autorización: el login se concede a cualquier cuenta, la sesión lleva `can_manage` (calculado al iniciar sesión con el mismo
+  filtro de antes) y `_can_administer()` lo exige en `guild_api`, `guild_api_manager`, el nivel Gestor de
+  `check_guild_manager_access`, `/api/me/guilds` (lista vacía) y `/api/me/billing*` (403). Una cuenta sin permisos va por defecto a
+  `/<idioma>/perfil/privacidad`. No se concede ningún permiso nuevo; las sesiones anteriores al campo se tratan como
+  administradoras (ya habían pasado el filtro). Prueba de regresión: `tests/test_privacy_center_access.py` (barrido de todas las
+  rutas del router real con una sesión sin permisos). El evento `auth.login_failure` con `reason=no_manageable_guilds` ya no se emite.
+- **CI en verde (D2).** Los 45 fallos eran de pruebas, no del producto: dobles de mensaje sin `created_at` (la comprobación de retención
+  de `_save_message_to_corpus` lo lee, y `discord.Message` siempre lo trae), una prueba anterior a la confirmación del aprendizaje,
+  una aserción sobre `billing@purgito.app` (retirado el 2026-11-07), dos pruebas del registro de privacidad que dependían de que la hora
+  de ejecución no contuviera «10», la guarda anti-SQL interpolado, y tres avisos de ShellCheck. `db._remove_gif_senders` ya no interpola
+  SQL (sentencias literales); `privacy_rights._COLS` tiene una excepción acotada a ese archivo y una prueba que demuestra que es un literal.
+- `deploy/backup_db_test.sh`: la prueba de retención local suponía «sin mirar la edad», anterior al tope de edad de la copia local (ninguna copia supera 14 días);
+  ahora usa un previo reciente y comprueba además que una copia de 20 días se borra. Sin cambios en `backup_db.sh`.
+- `LearningConfirmView` hereda de `SafeView` (D3): un error en sus botones se informa al usuario (`tests/test_learning_confirm_view.py`).
+- Higiene del repositorio público: sin IP, subred ni PARTUUID de la infraestructura real en los archivos actuales.
+  `deploy/harden_firewall.sh` toma la subred de su argumento o de `PURGITO_PRIVATE_SUBNET`; `deploy/purgito-tang-enroll.sh` exige
+  `PV_TANG_URL`; `deploy/purgito_salud.py` lee `SALUD_TANG_URL` (por `EnvironmentFile=-/etc/purgito-alertas/salud.env`). **Al
+  desplegar desde esta versión hay que definir esas variables** (el historial de Git conserva los valores antiguos; no son credenciales).
+- Investigación de caché en `forget_user`: no se encontró una ruta legítima que deje filas en `corpus_messages` sin ninguna en
+  `user_corpus` para el mismo autor y servidor (el recorte por autor conserva sus filas más recientes; la retención borra ambas tablas con el
+  mismo corte). Sin cambios en el motor; la prueba `test_eliminar_invalida_el_modelo_markov_cacheado` cubre el camino natural.
 - Comentarios de retención en `cogs/chat.py` y `db.corpus_cutoff` describían una semántica incorrecta.
   Ahora dicen que la comprobación de aprendizaje usa la fecha original del mensaje y la purga usa la de aprendizaje
   (`created_at`). Sin cambio de comportamiento.

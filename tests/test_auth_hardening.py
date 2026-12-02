@@ -53,7 +53,16 @@ def test_la_sesion_nunca_guarda_la_lista_de_guilds():
     "guild" en el nombre."""
     src = inspect.getsource(webapi._auth_callback)
     keys = re.findall(r'session\["(\w+)"\]\s*=', src)
-    assert keys == ["user_id", "username", "avatar_url", "email", "access_token", "sid"]
+    # can_manage es un booleano (¿administra algún servidor?): no crece con la cantidad de guilds.
+    assert keys == [
+        "user_id",
+        "can_manage",
+        "username",
+        "avatar_url",
+        "email",
+        "access_token",
+        "sid",
+    ]
     assert not any("guild" in k for k in keys)
 
 

@@ -64,22 +64,32 @@ if bash restore_check.sh "$bad" >/dev/null 2>&1; then
     echo "FAIL: restore_check aceptó un backup corrupto"; exit 1
 fi
 
-# Retención por cantidad (KEEP_LAST=2): con 1 o 2 backups no se borra nada; al
-# aparecer un tercero se borra el más antiguo, sin mirar la edad. Los archivos
-# que no son backups no se tocan.
+# Retención local: por cantidad (KEEP_LAST=2) Y por edad. Con 1 o 2 backups recientes no se borra
+# nada; al aparecer un tercero se borra el más antiguo. Aparte, un backup más viejo que el tope de
+# edad (BACKUP_MAX_AGE_DAYS - 1 días: política de privacidad, ninguna copia supera 14 días) se
+# borra aunque no se pase de KEEP_LAST, salvo el recién hecho. Los archivos que no son backups no
+# se tocan. La edad sale de la fecha del nombre del archivo.
 count_backups() { find "$BACKUP_DIR" -maxdepth 1 -name 'purgito-*.dump*' | wc -l | tr -d ' '; }
+stamp_days_ago() { date -u -d "$1 days ago" +%Y%m%d-%H%M%S; }
 rm -rf "$BACKUP_DIR"; mkdir -p "$BACKUP_DIR"
-touch "$BACKUP_DIR/purgito-19990101-000000.dump" "$BACKUP_DIR/otro-archivo.txt"
-echo x > "$BACKUP_DIR/purgito-19990101-000000.dump"
-touch -d '3000 days ago' "$BACKUP_DIR/purgito-19990101-000000.dump"   # viejísimo, pero es el único previo
+prev="purgito-$(stamp_days_ago 2).dump"   # reciente (dentro del tope de edad): es el único previo
+touch "$BACKUP_DIR/otro-archivo.txt"
+echo x > "$BACKUP_DIR/$prev"
 bash backup_db.sh >/dev/null
 [ "$(count_backups)" -eq 2 ] || { echo "FAIL: con 1 previo + el nuevo (2) debía conservar ambos"; exit 1; }
-[ -f "$BACKUP_DIR/purgito-19990101-000000.dump" ] || { echo "FAIL: borró un backup por viejo con solo 2 en total"; exit 1; }
+[ -f "$BACKUP_DIR/$prev" ] || { echo "FAIL: borró un backup reciente con solo 2 en total"; exit 1; }
 sleep 1
 bash backup_db.sh >/dev/null
 [ "$(count_backups)" -eq 2 ] || { echo "FAIL: con 3 backups debía quedar solo 2 (KEEP_LAST=2)"; exit 1; }
-[ -f "$BACKUP_DIR/purgito-19990101-000000.dump" ] && { echo "FAIL: no borró el backup más antiguo"; exit 1; }
+[ -f "$BACKUP_DIR/$prev" ] && { echo "FAIL: no borró el backup más antiguo"; exit 1; }
 [ -f "$BACKUP_DIR/otro-archivo.txt" ] || { echo "FAIL: la poda tocó un archivo que no es un backup"; exit 1; }
+# Tope de edad: un previo de hace 20 días se borra aunque haya menos de KEEP_LAST copias en total.
+rm -rf "$BACKUP_DIR"; mkdir -p "$BACKUP_DIR"
+viejo="purgito-$(stamp_days_ago 20).dump"
+echo x > "$BACKUP_DIR/$viejo"
+bash backup_db.sh >/dev/null
+[ ! -f "$BACKUP_DIR/$viejo" ] || { echo "FAIL: conservó una copia local más vieja que el tope de edad"; exit 1; }
+[ "$(count_backups)" -eq 1 ] || { echo "FAIL: debía quedar solo la copia nueva"; exit 1; }
 out=$(KEEP_LAST=0 bash backup_db.sh 2>&1) && { echo "FAIL: aceptó KEEP_LAST=0"; exit 1; }
 echo "$out" | grep -q 'KEEP_LAST' || { echo "FAIL: el error de KEEP_LAST no lo nombra"; exit 1; }
 

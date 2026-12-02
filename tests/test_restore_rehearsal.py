@@ -106,11 +106,20 @@ def test_un_backup_viejo_no_reintroduce_borrados_ni_pierde_exclusiones(
 
     # 5) DESASTRE: se restaura el backup viejo. Las lápidas y la exclusión no están en él.
     asyncio.run(conn.close())
-    subprocess.run(
+    rest = subprocess.run(
         ["pg_restore", "--clean", "--if-exists", "--no-owner", "-d", url, str(old)],
-        check=True,
         capture_output=True,
+        text=True,
     )
+    # Con el cliente de PostgreSQL 17+ y un servidor 16 (job 3.12 de la CI) el volcado trae
+    # `SET transaction_timeout`, que el servidor no conoce: pg_restore sale con 1 y "errors ignored
+    # on restore: 1". Es un desfase de versiones del arnés; cualquier OTRO error sigue fallando.
+    if rest.returncode != 0:
+        errores = [ln for ln in rest.stderr.splitlines() if "error:" in ln]
+        assert len(errores) == 1 and "transaction_timeout" in rest.stderr, rest.stderr[
+            -2000:
+        ]
+        assert "errors ignored on restore: 1" in rest.stderr, rest.stderr[-2000:]
     assert count("user_corpus WHERE author_id=10") == 4, (
         "el riesgo: los datos borrados reaparecen"
     )

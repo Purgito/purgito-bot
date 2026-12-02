@@ -17,6 +17,7 @@ import discord
 import pytest
 
 import db
+from learning_notice import LearningConfirmView
 import generation
 from cogs.settings import (
     SettingsPanel,
@@ -192,17 +193,40 @@ def test_setup_view_channel_select_validates_and_saves(memory_db):
     ]
 
     inter = _make_interaction(_USER_ADMIN, is_admin=True, guild=guild)
-    inter.response.is_done.return_value = True
+    inter.user.display_name = "Admin"
     asyncio.run(channel_select.callback(inter))
 
-    allowed = asyncio.run(db.list_corpus_channels(_GUILD_ID))
-    # Solo general debe haber entrado; nsfw y secret deben haberse rechazado
-    assert allowed == [101]
+    # Activar el aprendizaje exige confirmar el aviso: hasta entonces NO se guarda nada
+    # y el panel se reemplaza por la vista de confirmación (nunca es automático).
+    assert asyncio.run(db.list_corpus_channels(_GUILD_ID)) == []
+    inter.response.edit_message.assert_awaited_once()
+    confirm_view = inter.response.edit_message.call_args.kwargs["view"]
+    assert isinstance(confirm_view, LearningConfirmView)
+    # Solo general entra en la confirmación; nsfw y secret se rechazaron antes.
+    assert confirm_view.channel_ids == [101]
+
+    # Cancelar (en un panel aparte) vuelve al panel sin guardar nada.
+    other_panel = SetupView(guild, "es", _USER_ADMIN)
+    asyncio.run(other_panel.rebuild())
+    cancel_inter = _make_interaction(_USER_ADMIN, is_admin=True, guild=guild)
+    cancel_inter.response.is_done.return_value = True
+    asyncio.run(
+        LearningConfirmView(other_panel, [101], "setup")
+        .children[1]
+        .callback(cancel_inter)
+    )
+    assert asyncio.run(db.list_corpus_channels(_GUILD_ID)) == []
+
+    # Confirmar guarda el canal, deja constancia en la auditoría y vuelve al panel.
+    ok_inter = _make_interaction(_USER_ADMIN, is_admin=True, guild=guild)
+    ok_inter.user.display_name = "Admin"
+    ok_inter.response.is_done.return_value = True
+    asyncio.run(confirm_view.children[0].callback(ok_inter))
+    assert asyncio.run(db.list_corpus_channels(_GUILD_ID)) == [101]
 
     # Feedback message debe haberse renderizado en la edición del mensaje
-    assert inter.edit_original_response.called
-    call_kwargs = inter.edit_original_response.call_args.kwargs
-    embed = call_kwargs["embed"]
+    assert ok_inter.edit_original_response.called
+    embed = ok_inter.edit_original_response.call_args.kwargs["embed"]
     assert "es un canal NSFW" in embed.description
     assert "no tiene permiso para leer #secret" in embed.description
 

@@ -1,6 +1,6 @@
 # Changelog
 
-**Last updated:** November 18, 2026
+**Last updated:** December 1, 2026
 
 A plain-language summary of Purgito's new features, improvements, and
 fixes. The full technical detail, for anyone who wants to read it, lives
@@ -68,6 +68,7 @@ in the [GitHub repository](https://github.com/Purgito/purgito-bot).
 - The Change history now shows the previous value for single-value settings: command prefix, Manager role, chat parameters (server-wide and per-channel), updates channel, and the bot's style.
 
 ### Fixed
+- Anyone can now sign in to the Privacy Center with their Discord account to download their data, opt out of learning or request deletion, even if they do not manage any server. Before, only people who managed a server could sign in. The Center is also now listed under the **Resources** menu.
 - GIFs saved before the latest storage change that could no longer be opened were removed from the server's collection. If someone shares one of those GIFs again, it is now saved properly instead of ending up with a broken link.
 - The dashboard's YouTube module showed an error ("emptyState is not defined") instead of the subscription list.
 - Stats showed every text channel as "read" even when only a few were actually enabled to learn from.

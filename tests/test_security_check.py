@@ -62,8 +62,8 @@ def test_todo_bien(entorno):
         "tcp LISTEN 0 128 0.0.0.0:5432 0.0.0.0:*",
         "tcp LISTEN 0 128 *:5432 *:*",
         "tcp LISTEN 0 128 [::]:5432 [::]:*",
-        "tcp LISTEN 0 128 10.203.0.2:8080 0.0.0.0:*",
-        "tcp LISTEN 0 128 100.95.142.27:5432 0.0.0.0:*",
+        "tcp LISTEN 0 128 10.0.0.2:8080 0.0.0.0:*",
+        "tcp LISTEN 0 128 100.64.0.7:5432 0.0.0.0:*",
     ],
 )
 def test_postgres_o_api_expuestos_fallan(entorno, linea):

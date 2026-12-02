@@ -78,7 +78,7 @@ is_mp()      { findmnt -rn --mountpoint "$1" >/dev/null 2>&1; }
 
 split_bind() { # "sub:dst[:file]" -> BSUB BDST BKIND
     BSUB="${1%%:*}"; local rest="${1#*:}"; BDST="${rest%%:*}"
-    if [[ "$rest" == *:file ]]; then BKIND=file; else BKIND=dir; fi
+    if [[ "$rest" == *:file ]]; then BKIND="file"; else BKIND="dir"; fi
 }
 
 mount_vault() {

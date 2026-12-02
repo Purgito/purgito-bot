@@ -187,6 +187,18 @@ needs_tools = pytest.mark.skipif(
 )
 
 
+def _pgpassfile(tmp_path, u):
+    """Credencial por archivo (PGPASSFILE, 0600), que es como el runner aislado obtiene su acceso
+    sin llevar la contraseña en el entorno ni en una URL. Equivale a la que haya en TEST_DATABASE_URL."""
+    f = tmp_path / "pgpass"
+    f.write_text(
+        f"{u.hostname}:{u.port or 5432}:*:{u.username}:{u.password or ''}\n",
+        encoding="utf-8",
+    )
+    f.chmod(0o600)
+    return str(f)
+
+
 @needs_tools
 def test_backup_db_funciona_con_entorno_libpq_sin_database_url(tmp_path):
     """Es la forma en que corre el runner aislado: PGUSER/PGHOST/PGDATABASE, sin contraseña."""
@@ -206,6 +218,7 @@ def test_backup_db_funciona_con_entorno_libpq_sin_database_url(tmp_path):
         PGHOST=u.hostname or "",
         PGPORT=str(u.port or 5432),
         PGDATABASE=u.path.lstrip("/"),
+        PGPASSFILE=_pgpassfile(tmp_path, u),
         BACKUP_DIR=str(tmp_path / "bk"),
         PYTHON=str(stub),
         ENV_FILE=str(tmp_path / "no-hay-env"),
@@ -487,6 +500,7 @@ def test_el_exportador_funciona_con_entorno_libpq_sin_database_url(
     monkeypatch.setenv("PGHOST", u.hostname or "")
     monkeypatch.setenv("PGPORT", str(u.port or 5432))
     monkeypatch.setenv("PGDATABASE", u.path.lstrip("/"))
+    monkeypatch.setenv("PGPASSFILE", _pgpassfile(tmp_path, u))
     monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "b"))
     assert mod.main(["--dry-run"]) == 0
     assert not (tmp_path / "b").exists()

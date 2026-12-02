@@ -88,10 +88,44 @@ _SQL_FSTRING_ALLOWLIST = {
 }
 
 
+# Excepciones acotadas a UN archivo y UNA expresión (no valen en el resto del código).
+# privacy_rights._COLS: lista de columnas fija; test_cols_de_privacy_rights_es_un_literal
+# demuestra que es una constante literal de módulo, asignada una sola vez.
+_SQL_FSTRING_SCOPED_ALLOWLIST = {("privacy_rights.py", "_COLS")}
+
+
+def test_cols_de_privacy_rights_es_un_literal():
+    import pathlib
+
+    src = pathlib.Path(__file__).resolve().parent.parent / "src" / "privacy_rights.py"
+    tree = ast.parse(src.read_text("utf-8"))
+    asignaciones = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+        and any(
+            isinstance(t, ast.Name) and t.id == "_COLS"
+            for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
+        )
+    ]
+    assert len(asignaciones) == 1, "_COLS debe asignarse una sola vez"
+    nodo = asignaciones[0]
+    assert isinstance(nodo, ast.Assign) and nodo in tree.body, (
+        "_COLS debe ser de módulo"
+    )
+    assert isinstance(nodo.value, ast.Constant) and isinstance(nodo.value.value, str)
+    # Y solo contiene nombres de columna: ningún dato ni sentencia.
+    assert all(c.strip().isidentifier() for c in nodo.value.value.split(",")), (
+        nodo.value.value
+    )
+
+
 def test_ninguna_query_interpola_datos():
     ofensores = []
     for filename, lineno, arg in _sql_call_args():
         for expr in _interpolated_names(arg):
+            if (filename, expr) in _SQL_FSTRING_SCOPED_ALLOWLIST:
+                continue
             if expr not in _SQL_FSTRING_ALLOWLIST:
                 ofensores.append(f"{filename}:{lineno} -> {{{expr}}}")
     assert not ofensores, "SQL armado con datos interpolados: " + "; ".join(ofensores)

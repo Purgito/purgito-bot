@@ -1143,7 +1143,7 @@ código 1 si algo está mal); corre después de cualquier cambio de red o de per
 | Capa | Estado | Cómo |
 |---|---|---|
 | Exposición | Solo SSH (22) y nginx (80) escuchan en todas las interfaces. PostgreSQL (5432) y la API (8080) solo en 127.0.0.1. HTTPS lo termina Cloudflare y llega por `cloudflared` (túnel saliente) a nginx por loopback: el origen no necesita 80/443 públicos. | `ss -lntup` |
-| Firewall | UFW activo: todo lo entrante cerrado salvo `tailscale0`, SSH desde la red privada del proveedor y UDP 41641 (Tailscale). | `deploy/harden_firewall.sh` (con auto-reversión a 15 min; ver el script) |
+| Firewall | UFW activo: todo lo entrante cerrado salvo `tailscale0`, SSH desde la red privada del proveedor y UDP 41641 (Tailscale). | `deploy/harden_firewall.sh <subred_privada>` o `PURGITO_PRIVATE_SUBNET` (con auto-reversión a 15 min; ver el script) |
 | SSH | Solo por clave: `passwordauthentication no`, `kbdinteractiveauthentication no`, `pubkeyauthentication yes`. Se entra por Tailscale. | `sshd -T` |
 | PostgreSQL | localhost, `pg_hba` solo `purgito_app` por scram, sin replicación, `idle_in_transaction_session_timeout=5min`, log de queries lentas sin parámetros. | `deploy/harden_postgres.sh` |
 | systemd | `bot-purg`: NoNewPrivileges, PrivateTmp, PrivateDevices, ProtectSystem=full, ProtectProc, ProtectKernel*, ProtectControlGroups, RestrictAddressFamilies, RestrictNamespaces, CapabilityBoundingSet vacío, UMask=0077. Exposición `systemd-analyze security`: 3.1. | `deploy/bot-purg.service.template` |
