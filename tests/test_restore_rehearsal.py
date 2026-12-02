@@ -106,11 +106,12 @@ def test_un_backup_viejo_no_reintroduce_borrados_ni_pierde_exclusiones(
 
     # 5) DESASTRE: se restaura el backup viejo. Las lápidas y la exclusión no están en él.
     asyncio.run(conn.close())
-    subprocess.run(
+    rest = subprocess.run(
         ["pg_restore", "--clean", "--if-exists", "--no-owner", "-d", url, str(old)],
-        check=True,
         capture_output=True,
+        text=True,
     )
+    assert rest.returncode == 0, rest.stderr[-2000:]
     assert count("user_corpus WHERE author_id=10") == 4, (
         "el riesgo: los datos borrados reaparecen"
     )
