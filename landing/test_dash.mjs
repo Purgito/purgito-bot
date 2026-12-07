@@ -293,6 +293,12 @@ const { GUILD_ID, setGuildId } = await import('./js/core/config.js');
   assert.match(statsContent, /Actividad histórica/, 'Debe renderizar contadores históricos');
   assert.match(statsContent, /42/, 'Debe renderizar GIFs enviados');
   assert.match(statsContent, /999/, 'Debe renderizar mensajes enviados');
+  // Regresión: el panel largo «Aprendizaje» no debe ir delante de las métricas generales.
+  const iCap = statsContent.indexOf('Capacidad y memoria en uso');
+  const iAct = statsContent.indexOf('Actividad histórica');
+  const iLearn = statsContent.indexOf('Aprendizaje');
+  assert.ok(iCap >= 0 && iAct > iCap, 'Capacidad y Actividad histórica deben renderizarse en ese orden');
+  assert.ok(iLearn > iAct, 'El panel Aprendizaje debe ir después de las métricas generales');
 
   console.log('✓ Test 2: Carga exitosa y render completo con servidor configurado e Inicio enfocado en configuración');
 }
