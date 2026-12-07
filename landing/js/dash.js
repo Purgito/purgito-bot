@@ -2185,13 +2185,15 @@ export async function loadStatsModule() {
       );
     }
 
-    // 0. Aprendizaje: progreso hacia el mínimo, canales, días y expiración.
+    // 5. Aprendizaje: progreso hacia el mínimo, canales, días y expiración.
     // Sin datos del endpoint (fallo de red), la pestaña sigue igual que antes.
+    // Va DESPUÉS de las métricas generales (capacidad y actividad histórica): es
+    // un panel largo (~2000 px) y delante de ellas las empujaba fuera de vista.
     const learningGroup = learningRes.status === 'fulfilled'
       ? buildLearningGroup(learningRes.value || {})
       : null;
 
-    box.append(header, ...(learningGroup ? [learningGroup] : []), usageGroup, activityRow, byChannelGroup, ...(recentActivityGroup ? [recentActivityGroup] : []));
+    box.append(header, usageGroup, activityRow, ...(learningGroup ? [learningGroup] : []), byChannelGroup, ...(recentActivityGroup ? [recentActivityGroup] : []));
   } catch (e) {
     if (box) renderError(box, e);
   }
