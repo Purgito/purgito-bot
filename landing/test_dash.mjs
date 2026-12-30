@@ -808,24 +808,52 @@ const { GUILD_ID, setGuildId } = await import('./js/core/config.js');
   assert.equal(reaccionesMod.cat, 'automatizacion', 'Reacciones debe estar en Automatización');
 
   const frasesMod = MODULES.find(m => m.key === 'frases');
-  assert.equal(frasesMod.cat, 'automatizacion', 'Frases debe estar en Automatización');
+  assert.equal(frasesMod.cat, 'conversacion', 'Frases debe estar en Chat');
 
   const triggersMod = MODULES.find(m => m.key === 'triggers');
   assert.equal(triggersMod.cat, 'automatizacion', 'Triggers debe estar en Automatización');
 
   const chatMod = MODULES.find(m => m.key === 'chat');
-  assert.equal(chatMod.cat, 'principal', 'Chat debe estar en Principal');
+  assert.equal(chatMod.cat, 'conversacion', 'Ajustes de Chat debe estar en Chat');
 
   const gifsMod = MODULES.find(m => m.key === 'gifs');
-  assert.equal(gifsMod.cat, 'contenido', 'GIFs debe estar en Contenido');
+  assert.equal(gifsMod.cat, 'conversacion', 'GIFs debe estar en Chat');
 
   const canalesMod = MODULES.find(m => m.key === 'canales');
-  assert.equal(canalesMod.cat, 'servidor', 'Canales debe estar en Servidor');
+  assert.equal(canalesMod.cat, 'conversacion', 'Canales debe estar en Chat');
 
   const premiumMod = MODULES.find(m => m.key === 'premium');
   assert.ok(premiumMod, 'Purgito Premium debe existir');
 
   console.log('✓ Test 13: Estructura de módulos limpia y sin redundancias');
+}
+
+// ── Test 13b: entradas agrupadas, pestañas y ayuda de cada módulo ────────────
+{
+  setupDOM();
+  setGuildId('123456789');
+  const { helpCard, hasHelp } = await import('./js/ayuda.js');
+
+  renderSidebar('rss');
+  const links = elementsById.dashTabs.findByClass('dash-tab').map(a => a.getAttribute('data-key'));
+  assert.ok(links.includes('rss') && !links.includes('youtube') && !links.includes('twitch'), 'YouTube, Twitch y RSS comparten una entrada');
+  assert.ok(links.includes('triggers') && !links.includes('reacciones'), 'Triggers y reacciones comparten una entrada');
+  assert.ok(links.includes('welcome') && !links.includes('goodbye') && !links.includes('boost'), 'Los eventos comparten una entrada');
+
+  activate('reacciones', true);
+  const tabs = elementsById.dashModHead.findByClass('mod-tab');
+  assert.equal(tabs.length, 2, 'Respuestas automáticas muestra dos pestañas');
+  assert.ok(tabs[1].hasClass('active'), 'La pestaña activa es la del módulo abierto');
+  assert.equal(elementsById.dashModHead.findByClass('help-card').length, 1, 'El módulo trae su explicación');
+
+  for (const m of MODULES) {
+    if (['inicio', 'stats', 'premium'].includes(m.key)) continue;
+    assert.ok(hasHelp(m.key), 'Falta la explicación de ' + m.key);
+    for (const demo of helpCard(m.key).findByClass('help-chat')) {
+      assert.ok(demo.children.length <= 4, 'Demo con más de 4 líneas en ' + m.key);
+    }
+  }
+  console.log('✓ Test 13b: Entradas agrupadas, pestañas y explicaciones');
 }
 
 // ── Test 14: Persistencia del estado del sidebar al navegar ──────────────────
@@ -1721,13 +1749,12 @@ const { GUILD_ID, setGuildId } = await import('./js/core/config.js');
   setGuildId('123456789');
 
   const { CATEGORIES, MODULES } = await import('./js/dash.js');
-  const catEmbeds = CATEGORIES.find(c => c.key === 'plantillas');
-  assert.ok(catEmbeds, 'Categoría plantillas debe existir');
-  assert.equal(catEmbeds.label, 'Embeds', 'La categoría de la barra lateral debe llamarse Embeds');
+  assert.ok(!CATEGORIES.some(c => c.key === 'plantillas'), 'Embeds ya no tiene una categoría para él solo');
 
   const modEmbeds = MODULES.find(m => m.key === 'embeds');
   assert.ok(modEmbeds, 'Módulo embeds debe existir');
   assert.equal(modEmbeds.label, 'Embeds', 'El módulo de la barra lateral debe llamarse Embeds');
+  assert.equal(modEmbeds.cat, 'anuncios', 'Embeds vive en Mensajes');
 
   const { loadEmbeds } = await import('./js/embeds/shared-ui.js');
   const { setEmbedTab } = await import('./js/embeds/session.js');
@@ -1811,7 +1838,7 @@ const { GUILD_ID, setGuildId } = await import('./js/core/config.js');
 
   // La sidebar solo muestra módulos permitidos -- nada admin-only.
   const sidebarText = elementsById.dashTabs.text();
-  assert.match(sidebarText, /YouTube/, 'YouTube debe verse para el Gestor');
+  assert.match(sidebarText, /Avisos de contenido/, 'El grupo de YouTube, Twitch y RSS debe verse para el Gestor');
   assert.doesNotMatch(sidebarText, /Canales y Permisos/, 'Canales NO debe verse para el Gestor');
   assert.doesNotMatch(sidebarText, /Ajustes de Chat/, 'Chat NO debe verse para el Gestor');
   assert.doesNotMatch(sidebarText, /Purgito Premium/, 'Premium NO debe verse para el Gestor');

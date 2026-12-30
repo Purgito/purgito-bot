@@ -39,6 +39,8 @@ in the [GitHub repository](https://github.com/Purgito/purgito-bot).
 - `/dl` now also exists as a slash command, installable on your Discord account: usable in a direct message with Purgito or a group DM, without being in a server. `/gif` is also a slash command now, but stays server-only, with the option to upload a video or image directly, on top of a link.
 
 ### Improved
+- A tidier dashboard: options are grouped into Chat, Automation, Messages and Server. YouTube, Twitch and RSS share **Content alerts**; triggers and reactions share **Automatic replies**; and Welcome, Goodbye and Boosts share **Server events**.
+- Every dashboard section now explains how it works, with concrete rules and an animated example.
 - Learned messages and each person's writing style are now kept for 30 days at most (previously 180). Anything older than that was deleted. GIFs and the other retention periods are unchanged.
 - Memes (`/momo`, `/meme`, automatic memes and the 🎯 reaction) and the Groq integration are retired: Purgito no longer sends messages or images from your server to any external AI service. The Premium limits and perks that depended on memes are removed too.
 - Privacy: Purgito's backups are now encrypted and delete themselves; the limit is that none exceeds 14 days. If a backup ever had to be restored, the deletions already requested are applied again before the bot starts. Full details are in the privacy policy.
