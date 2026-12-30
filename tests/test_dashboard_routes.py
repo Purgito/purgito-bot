@@ -1008,7 +1008,7 @@ def test_dashboard_category_grouped_collapsible_navigation():
         "principal",
         "anuncios",
         "automatizacion",
-        "contenido",
+        "conversacion",
         "servidor",
     ]:
         assert f"key: '{cat}'" in dash_js

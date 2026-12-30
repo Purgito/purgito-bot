@@ -132,7 +132,10 @@ jobs:
         run: pip install pip-audit==2.9.0
 
       - name: Auditar requirements.txt
-        run: pip-audit -r requirements.txt
+        # GHSA-rr9w-vmjp-9cg9: Pillow <= 13.0.0, sin versión corregida todavía. Solo
+        # afecta a ImageMath (división y módulo), que este repo no usa. Quitar la
+        # excepción al subir Pillow a una versión que lo corrija.
+        run: pip-audit -r requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   # deploy/*.sh corren en producción (backups, preflight, unit de systemd) y
   # hasta ahora ningún CI los miraba: un error de sintaxis o un backup que ya
