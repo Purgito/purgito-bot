@@ -86,10 +86,10 @@ class FakeContext:
 
 @pytest.fixture(autouse=True)
 def fake_locale(monkeypatch):
-    async def fake_guild_locale(guild_id):
+    async def fake_context_locale(ctx):
         return "es"
 
-    monkeypatch.setattr(download_mod, "guild_locale", fake_guild_locale)
+    monkeypatch.setattr(download_mod, "context_locale", fake_context_locale)
 
 
 @pytest.fixture(autouse=True)

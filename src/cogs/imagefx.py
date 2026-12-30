@@ -45,7 +45,7 @@ import os
 import re
 import shutil
 import time
-from typing import Callable
+from typing import NamedTuple, Callable
 from urllib.parse import urlparse
 
 import discord
@@ -89,6 +89,13 @@ _BROWSER_UA = (
 # corto, no tiene sentido aceptar un archivo enorme solo para truncarlo a
 # GIF_MAX_DURATION_SECONDS después.
 MAX_GIF_SOURCE_VIDEO_BYTES = env_int("MAX_GIF_SOURCE_VIDEO_BYTES", 25 * 1024 * 1024)
+MAX_GIF_SOURCE_VIDEO_BYTES_PREMIUM = env_int(
+    "MAX_GIF_SOURCE_VIDEO_BYTES_PREMIUM", 100 * 1024 * 1024
+)
+# Imagen fuente de "gif" en Premium (gratis: IMAGEFX_MAX_BYTES).
+MAX_GIF_SOURCE_IMAGE_BYTES_PREMIUM = env_int(
+    "MAX_GIF_SOURCE_IMAGE_BYTES_PREMIUM", 25 * 1024 * 1024
+)
 GIF_MAX_DURATION_SECONDS = 8
 
 # Cooldown compartido por TODOS los filtros de imagen/GIF de este cog, no uno
@@ -665,7 +672,7 @@ async def _resolve_gif_bytes(ctx: commands.Context) -> bytes | None:
 
 
 async def _resolve_social_video_bytes(
-    ctx: commands.Context, url: str | None
+    ctx: commands.Context, url: str | None, max_bytes: int
 ) -> bytes | None:
     """Último recurso de "!gif": un link a Instagram/TikTok/Twitter-X/Facebook
     (URL propia, texto del mensaje actual o del respondido, o el Embed.url
@@ -708,7 +715,7 @@ async def _resolve_social_video_bytes(
                 "media.process",
                 download_mod._download_video,
                 social_url,
-                MAX_GIF_SOURCE_VIDEO_BYTES,
+                max_bytes,
             )
         except download_mod.DownloadTooLarge as e:
             raise SourceTooLarge(e.max_bytes) from e
@@ -729,7 +736,7 @@ async def _resolve_social_video_bytes(
 
 
 async def _resolve_video_bytes(
-    ctx: commands.Context, url: str | None = None
+    ctx: commands.Context, url: str | None = None, max_bytes: int | None = None
 ) -> bytes | None:
     """Fuente del video para "!gif":
     1. Adjunto de video propio o del mensaje respondido (extensión o video/*).
@@ -745,10 +752,12 @@ async def _resolve_video_bytes(
        (_resolve_social_video_bytes) -- únicamente si nada de lo anterior
        encontró nada descargable.
     """
+    if max_bytes is None:
+        max_bytes = MAX_GIF_SOURCE_VIDEO_BYTES
     attachment = await _find_attachment(ctx, _VIDEO_EXTS, content_type_prefix="video/")
     if attachment is not None:
-        if attachment.size > MAX_GIF_SOURCE_VIDEO_BYTES:
-            raise SourceTooLarge(MAX_GIF_SOURCE_VIDEO_BYTES)
+        if attachment.size > max_bytes:
+            raise SourceTooLarge(max_bytes)
         return await attachment.read()
 
     # Si el comando tiene un adjunto propio (aunque sea imagen), ese adjunto
@@ -765,9 +774,7 @@ async def _resolve_video_bytes(
             if video_url in seen_urls:
                 continue
             seen_urls.add(video_url)
-            data = await _resolve_component_media_bytes(
-                message, video_url, MAX_GIF_SOURCE_VIDEO_BYTES
-            )
+            data = await _resolve_component_media_bytes(message, video_url, max_bytes)
             if data is not None:
                 if is_valid_image(data):
                     continue
@@ -784,15 +791,15 @@ async def _resolve_video_bytes(
             if not clean or clean in seen_urls:
                 continue
             seen_urls.add(clean)
-            data = await _fetch_media_bytes(clean, MAX_GIF_SOURCE_VIDEO_BYTES)
+            data = await _fetch_media_bytes(clean, max_bytes)
             if data is not None and not is_valid_image(data):
                 return data
 
-    return await _resolve_social_video_bytes(ctx, url)
+    return await _resolve_social_video_bytes(ctx, url, max_bytes)
 
 
 async def _resolve_gif_source_image_bytes(
-    ctx: commands.Context, url: str | None = None
+    ctx: commands.Context, url: str | None = None, max_bytes: int | None = None
 ) -> bytes | None:
     """Fuente de imagen para "!gif" cuando NO hubo ningún video:
     1. Adjunto de imagen propio o del mensaje respondido
@@ -800,10 +807,12 @@ async def _resolve_gif_source_image_bytes(
        tiene embeds, Components V2 -- ver _component_media_urls)
     3. URL directa o presente en el texto del mensaje
     """
+    if max_bytes is None:
+        max_bytes = IMAGEFX_MAX_BYTES
     attachment = await _find_attachment(ctx, _IMAGE_EXTS, content_type_prefix="image/")
     if attachment is not None:
-        if attachment.size > IMAGEFX_MAX_BYTES:
-            raise SourceTooLarge(IMAGEFX_MAX_BYTES)
+        if attachment.size > max_bytes:
+            raise SourceTooLarge(max_bytes)
         return await attachment.read()
 
     if ctx.message.attachments:
@@ -818,9 +827,7 @@ async def _resolve_gif_source_image_bytes(
             if image_url in seen_urls:
                 continue
             seen_urls.add(image_url)
-            data = await _resolve_component_media_bytes(
-                message, image_url, IMAGEFX_MAX_BYTES
-            )
+            data = await _resolve_component_media_bytes(message, image_url, max_bytes)
             if data is not None:
                 return data
 
@@ -836,11 +843,48 @@ async def _resolve_gif_source_image_bytes(
             if not clean or clean in seen_urls:
                 continue
             seen_urls.add(clean)
-            data = await _fetch_media_bytes(clean, IMAGEFX_MAX_BYTES)
+            data = await _fetch_media_bytes(clean, max_bytes)
             if data is not None:
                 return data
 
     return None
+
+
+async def _reply_with_gif(
+    ctx: commands.Context, locale: str, data: bytes, max_bytes: int
+) -> None:
+    """Sube el GIF, o avisa si salió más grande de lo que entra en el canal."""
+    if len(data) > max_bytes:
+        await ctx.reply(
+            t("imagefx.gif_output_too_large", locale, mb=max_bytes // (1024 * 1024))
+        )
+        return
+    await reply_with_file(
+        ctx, locale, discord.File(io.BytesIO(data), filename="purgito.gif")
+    )
+
+
+class _GifLimits(NamedTuple):
+    video: int
+    image: int
+    output: int
+
+
+def _gif_limits(guild: discord.Guild) -> _GifLimits:
+    """Topes de "gif". La salida nunca pasa lo que Discord admite en el server."""
+    from cogs.premium import is_premium_guild
+
+    if is_premium_guild(guild.id):
+        return _GifLimits(
+            MAX_GIF_SOURCE_VIDEO_BYTES_PREMIUM,
+            MAX_GIF_SOURCE_IMAGE_BYTES_PREMIUM,
+            guild.filesize_limit,
+        )
+    return _GifLimits(
+        MAX_GIF_SOURCE_VIDEO_BYTES,
+        IMAGEFX_MAX_BYTES,
+        min(IMAGEFX_MAX_BYTES, guild.filesize_limit),
+    )
 
 
 class ImageFx(commands.Cog):
@@ -1124,8 +1168,9 @@ class ImageFx(commands.Cog):
             await ctx.reply(t("general.error.cooldown", locale, seconds=remaining))
             return
 
+        limits = _gif_limits(ctx.guild)
         try:
-            data = await _resolve_video_bytes(ctx, url=url)
+            data = await _resolve_video_bytes(ctx, url=url, max_bytes=limits.video)
         except SourceTooLarge as e:
             await ctx.reply(
                 t("imagefx.video_too_large", locale, mb=e.max_bytes // (1024 * 1024))
@@ -1143,7 +1188,9 @@ class ImageFx(commands.Cog):
             # estática como fallback (adjunto, embed o URL) y se empaqueta
             # como GIF de un solo frame.
             try:
-                image_data = await _resolve_gif_source_image_bytes(ctx, url=url)
+                image_data = await _resolve_gif_source_image_bytes(
+                    ctx, url=url, max_bytes=limits.image
+                )
             except SourceTooLarge as e:
                 await ctx.reply(
                     t("imagefx.too_large", locale, mb=e.max_bytes // (1024 * 1024))
@@ -1165,11 +1212,7 @@ class ImageFx(commands.Cog):
                     log.exception("Error convirtiendo imagen a GIF en !gif")
                     await ctx.reply(t("general.error.generic", locale))
                     return
-                await reply_with_file(
-                    ctx,
-                    locale,
-                    discord.File(io.BytesIO(result), filename="purgito.gif"),
-                )
+                await _reply_with_gif(ctx, locale, result, limits.output)
                 return
 
             await ctx.reply(t("imagefx.video_missing", locale))
@@ -1184,14 +1227,10 @@ class ImageFx(commands.Cog):
                 log.exception("Error convirtiendo imagen a GIF en !gif")
                 await ctx.reply(t("general.error.generic", locale))
                 return
-            await reply_with_file(
-                ctx, locale, discord.File(io.BytesIO(result), filename="purgito.gif")
-            )
+            await _reply_with_gif(ctx, locale, result, limits.output)
             return
 
         async with ctx.typing():
-            max_output = min(IMAGEFX_MAX_BYTES, ctx.guild.filesize_limit)
-
             try:
                 result = await executors.run(
                     "media",
@@ -1199,7 +1238,7 @@ class ImageFx(commands.Cog):
                     video_filters.convert_video_to_gif,
                     data,
                     GIF_MAX_DURATION_SECONDS,
-                    max_output,
+                    limits.output,
                 )
             except video_filters.GifTooLarge as e:
                 await ctx.reply(

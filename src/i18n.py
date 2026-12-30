@@ -83,6 +83,29 @@ async def guild_locale(guild_id: int | None) -> str:
     return locale
 
 
+def client_locale(discord_locale: Locale | str | None) -> str:
+    """Idioma del cliente de Discord ("es-ES", "es-419", "en-GB"...) llevado a
+    uno soportado; inglés para todo lo que no tenemos."""
+    language = str(discord_locale or "").split("-")[0]
+    return language if is_supported(language) else "en"
+
+
+async def context_locale(ctx) -> str:
+    """Idioma de la respuesta a un comando.
+
+    Con un slash en un MD o grupo privado, o por instalación personal en un
+    servidor donde Purgito no está, no hay configuración de servidor que
+    respetar: manda el idioma del cliente de quien lo usa. El resto (comandos de
+    texto y servidores con Purgito) sigue como siempre.
+    """
+    interaction = ctx.interaction
+    if interaction is not None and (
+        ctx.guild is None or not interaction.is_guild_integration()
+    ):
+        return client_locale(interaction.locale)
+    return await guild_locale(ctx.guild.id if ctx.guild else None)
+
+
 async def set_locale(guild_id: int, locale: str) -> None:
     if not is_supported(locale):
         raise ValueError(f"Locale no soportado: {locale}")
@@ -111,13 +134,23 @@ class CommandTranslator(app_commands.Translator):
         locale: Locale,
         context: app_commands.TranslationContext,
     ) -> str | None:
-        if (
-            context.location
-            != app_commands.TranslationContextLocation.command_description
-        ):
+        location = context.location
+        if location == app_commands.TranslationContextLocation.command_description:
+            command, suffix = context.data, "description"
+        elif location == app_commands.TranslationContextLocation.parameter_description:
+            command, suffix = context.data.command, f"param.{context.data.name}"
+        else:
             return None
         target = _DISCORD_LOCALE_MAP.get(locale)
+        # Un comando de instalación personal se ve fuera de cualquier servidor:
+        # ahí todo idioma que no es español cae en inglés.
+        installs = getattr(command, "allowed_installs", None)
+        if (
+            target is None
+            and getattr(installs, "user", False)
+            and client_locale(locale) == "en"
+        ):
+            target = "en"
         if target is None:
             return None
-        command = context.data
-        return _strings.get(target, {}).get(f"commands.{command.name}.description")
+        return _strings.get(target, {}).get(f"commands.{command.name}.{suffix}")

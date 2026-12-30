@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** November 7, 2026 (version 2.5)
+**Last updated:** December 30, 2026 (version 2.6)
 
 This Policy explains what personal data Purgito processes, what it uses it for, who it shares it with, how long it keeps it, and how you can exercise your rights. It applies to the Discord bot and to the purgito.app website and dashboard.
 
@@ -18,7 +18,7 @@ NSFW channels are always excluded from learning; if a channel that was already e
 
 **GIFs and images.** Purgito stores in Cloudflare R2 the GIFs in each server's gallery and the images used in announcement and embed templates. For each GIF it records who sent it (user, channel and source message) and how many times it was shared; server administrators see this in the dashboard's catalog, with a link to the message and a filter by person. GIFs are not captured from NSFW channels or from channels that `@everyone` cannot see.
 
-**Downloads with `!dl`.** The command downloads the video behind the link you paste and uploads it to the same channel. The file is deleted from the server right away and is neither stored nor uploaded to R2. Whoever uses the command is responsible for having the right to redistribute the video (see the Terms of Service).
+**Downloads with `!dl`.** The command downloads the video behind the link you paste and uploads it to the same channel. The file is deleted from the server right away. Only in Premium servers, if the video is larger than Discord allows, it is uploaded to Cloudflare R2 and the bot replies with a link: anyone who has it can open it, the name is random and does not identify who asked for it, and the file is deleted after 24 hours (the copy in Cloudflare's cache may last up to one more hour). In every other case it is neither stored nor uploaded to R2. Whoever uses the command is responsible for having the right to redistribute the video (see the Terms of Service).
 
 **Dashboard.** When you sign in with Discord, we ask for access to your identity, your email and the list of your servers (`identify`, `email` and `guilds`), to show you your profile and only the servers you administer. A session cookie keeps you signed in; it is not used for advertising or tracking. Your Discord email is kept only inside that encrypted cookie, not in our database.
 
@@ -45,7 +45,7 @@ For this, Purgito uses two privileged Discord permissions. Message content lets 
 Purgito relies on providers that process data only to the extent needed to deliver their service:
 
 - **Discord**, the platform the bot runs on, which delivers the messages and names Purgito processes.
-- **Cloudflare**, which provides the network and protection for purgito.app, handles forwarding of the contact email, and hosts in R2 the GIFs, the images and the encrypted backups.
+- **Cloudflare**, which provides the network and protection for purgito.app, handles forwarding of the contact email, and hosts in R2 the GIFs, the images, the temporary `!dl` files and the encrypted backups.
 - **Polar.sh**, which processes Premium payments.
 - **Railway**, where Purgito Monitor is hosted: our own monitoring service, which receives status signals and failure alerts without user, server or channel identifiers.
 - **Twitch**, only if an administrator sets up live-stream alerts: the bot queries public data and sends no data about the people on the server.

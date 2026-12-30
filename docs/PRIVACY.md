@@ -1,6 +1,6 @@
 # Política de Privacidad (Privacy Policy)
 
-**Última actualización:** 7 de noviembre de 2026 (versión 2.5)
+**Última actualización:** 30 de diciembre de 2026 (versión 2.6)
 
 Esta Política explica qué datos personales trata Purgito, para qué los usa, con quién los comparte, cuánto tiempo los conserva y cómo puedes ejercer tus derechos. Se aplica al bot de Discord y al sitio y panel de purgito.app.
 
@@ -18,7 +18,7 @@ Los canales NSFW quedan siempre fuera del aprendizaje; si un canal ya habilitado
 
 **GIFs e imágenes.** Purgito guarda en Cloudflare R2 los GIFs de la galería de cada servidor y las imágenes de las plantillas de anuncios y embeds. De cada GIF registra quién lo envió (usuario, canal y mensaje de origen) y cuántas veces se compartió; los administradores del servidor ven este dato en el catálogo del panel, con un enlace al mensaje y un filtro por persona. No se capturan GIFs de canales NSFW ni de canales que `@everyone` no puede ver.
 
-**Descargas con `!dl`.** El comando descarga el video del enlace que pegas y lo sube al mismo canal. El archivo se borra del servidor de inmediato, no se guarda ni se sube a R2, y quien lo usa es responsable de tener derecho a redistribuirlo (ver los Términos del Servicio).
+**Descargas con `!dl`.** El comando descarga el video del enlace que pegas y lo sube al mismo canal. El archivo se borra del servidor de inmediato. Solo en servidores Premium, si el video pesa más de lo que Discord admite, se sube a Cloudflare R2 y el bot responde con un enlace: cualquiera que lo tenga puede abrirlo, el nombre es aleatorio y no identifica a quien lo pidió, y el archivo se borra a las 24 horas (la copia en la caché de Cloudflare puede durar hasta una hora más). En los demás casos no se guarda ni se sube a R2. Quien lo usa es responsable de tener derecho a redistribuirlo (ver los Términos del Servicio).
 
 **Panel de administración.** Al iniciar sesión con Discord pedimos acceso a tu identidad, tu correo y la lista de tus servidores (`identify`, `email` y `guilds`), para mostrarte tu perfil y solo los servidores que administras. Una cookie de sesión mantiene tu sesión abierta; no se usa para publicidad ni para seguimiento. Tu correo de Discord solo se guarda dentro de esa cookie cifrada, no en nuestra base de datos.
 
@@ -45,7 +45,7 @@ Para ello Purgito usa dos permisos privilegiados de Discord. El de contenido de 
 Purgito se apoya en proveedores que tratan datos solo en la medida necesaria para prestar su servicio:
 
 - **Discord**, la plataforma en la que opera el bot y que entrega los mensajes y nombres que Purgito trata.
-- **Cloudflare**, que provee la red y la protección de purgito.app, gestiona el reenvío del correo de contacto y aloja en R2 los GIFs, las imágenes y las copias de seguridad cifradas.
+- **Cloudflare**, que provee la red y la protección de purgito.app, gestiona el reenvío del correo de contacto y aloja en R2 los GIFs, las imágenes, los archivos temporales de `!dl` y las copias de seguridad cifradas.
 - **Polar.sh**, que procesa los pagos de Premium.
 - **Railway**, donde se aloja Purgito Monitor, un servicio propio de vigilancia que recibe señales de estado y avisos de fallo sin identificadores de usuarios, servidores ni canales.
 - **Twitch**, solo si un administrador configura avisos de transmisiones: el bot consulta datos públicos y no envía datos de las personas del servidor.

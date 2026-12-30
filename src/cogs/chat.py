@@ -13,6 +13,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import generation
+import inline_commands
 import perf_probes
 import i18n
 from cogs.gifs import get_live_gif, save_gif_candidates
@@ -886,6 +887,9 @@ class Chat(commands.Cog):
         if content.startswith(own_symbol_prefix) or content.lower().startswith(
             f"{BOT_TRIGGER_NAME} "
         ):
+            return
+        # "mira esto !dl <link>": también es un comando, no charla.
+        if inline_commands.find_invocation(message, own_symbol_prefix):
             return
 
         auto_generate = False

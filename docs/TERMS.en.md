@@ -45,7 +45,7 @@ Server administrators are responsible for moderating the bot's use within their 
 
 ## Redistributed third-party content (`!dl`)
 
-The `!dl` command downloads a public video from Instagram, TikTok, Twitter/X, or Facebook from a link a user pastes, and uploads it to the same Discord channel.
+The `!dl` command downloads a public video from Instagram, TikTok, Twitter/X, or Facebook from a link a user pastes, and uploads it to the same Discord channel. In Premium servers, if the video is larger than Discord allows, a temporary link is posted instead; it stops working after 24 hours.
 
 Purgito doesn't verify the ownership of rights to that content: whoever uses the command is responsible for having the right to redistribute it. The developer may disable this feature at any time, without prior notice, in response to a change in those sites' terms or a copyright claim.
 
@@ -58,6 +58,7 @@ Purgito offers a **Premium** plan per server, available from the dashboard (purg
 ## What Premium unlocks
 
 - Extended limit for messages stored in memory (corpus).
+- Larger files in `dl` and `gif`.
 - Extended limit for user messages in memory.
 - Extended limit for saved GIFs.
 

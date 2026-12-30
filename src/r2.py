@@ -40,6 +40,7 @@ import ipaddress
 import logging
 import os
 import re
+import secrets
 import socket
 import subprocess
 import threading
@@ -67,6 +68,9 @@ class Store(NamedTuple):
 IMAGES = Store("images", "R2_IMAGES_BUCKET", "R2_IMAGES_PUBLIC_URL")
 GIFS = Store("gifs", "R2_GIFS_BUCKET", "R2_GIFS_PUBLIC_URL")
 BACKUPS = Store("backups", "R2_BACKUP_BUCKET")
+# Archivos de `dl` que no caben en Discord (Premium). Caducan solos, ver
+# delete_expired_temp_files_sync.
+TEMP = Store("temp", "R2_TEMP_BUCKET", "R2_TEMP_PUBLIC_URL")
 
 # Variables del esquema de un solo bucket. Solo las lee el fallback de
 # bucket_for/public_base y scripts/migrate_r2_buckets.py (como origen).
@@ -188,7 +192,7 @@ def bucket_for(store: Store, *, legacy: bool = True) -> str:
     bucket de backups. legacy=False lee solo la variable propia (lo usa el
     script de migración, que tiene que distinguir origen de destino)."""
     name = _env(store.bucket_var)
-    if name or not legacy or store is BACKUPS:
+    if name or not legacy or store in (BACKUPS, TEMP):
         return name
     return _env(LEGACY_BUCKET_VAR)
 
@@ -201,7 +205,7 @@ def public_base(store: Store, *, legacy: bool = True) -> str:
     if store.public_var is None:
         raise ValueError(f"el bucket '{store.role}' es privado: no tiene URL pública")
     url = _env(store.public_var)
-    if not url and legacy:
+    if not url and legacy and store is not TEMP:
         url = _env(LEGACY_PUBLIC_VAR)
     return url.rstrip("/")
 
@@ -937,6 +941,62 @@ def upload_image_bytes_sync(
 
 
 _VALID_MEDIA_CONTENT_TYPES = ("image/", "video/")
+
+
+def temp_available() -> bool:
+    return _store_ready(TEMP)
+
+
+TEMP_PREFIX = "dl/"
+TEMP_FILE_TTL_SECONDS = 24 * 3600
+_TEMP_CONTENT_TYPES = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+}
+
+
+def upload_temp_file_sync(path: str) -> str | None:
+    """Sube un archivo al bucket temporal y devuelve su URL pública, o None.
+
+    La key es aleatoria (no se puede adivinar ni dice nada de quién lo pidió) y
+    el archivo se transmite desde disco, sin cargarlo entero en memoria."""
+    client = get_client()
+    if client is None or not temp_available():
+        return None
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in _TEMP_CONTENT_TYPES:
+        ext = ".mp4"
+    key = f"{TEMP_PREFIX}{secrets.token_urlsafe(24)}{ext}"
+    try:
+        client.upload_file(
+            path,
+            bucket_for(TEMP),
+            key,
+            ExtraArgs={
+                "ContentType": _TEMP_CONTENT_TYPES[ext],
+                # Corto: Cloudflare no debe seguir sirviendo lo ya borrado.
+                "CacheControl": "public, max-age=3600",
+            },
+        )
+    except Exception:
+        log.exception("No se pudo subir un archivo temporal a R2")
+        return None
+    return f"{public_base(TEMP)}/{key}"
+
+
+def delete_expired_temp_files_sync(now: float | None = None) -> int:
+    """Borra los temporales con más de TEMP_FILE_TTL_SECONDS. Devuelve cuántos."""
+    client = get_client()
+    if client is None or not temp_available():
+        return 0
+    limit = (time.time() if now is None else now) - TEMP_FILE_TTL_SECONDS
+    removed = 0
+    for key, _size, modified in _list_keys_sync(TEMP, TEMP_PREFIX):
+        if modified is not None and modified.timestamp() <= limit:
+            client.delete_object(Bucket=bucket_for(TEMP), Key=key)
+            removed += 1
+    return removed
 
 
 def check_gif_url_health(url: str, timeout: float = 6.0) -> str:

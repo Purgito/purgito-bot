@@ -45,7 +45,7 @@ Los administradores del servidor son responsables de moderar el uso del bot dent
 
 ## Contenido de terceros redistribuido (`!dl`)
 
-El comando `!dl` descarga un video público de Instagram, TikTok, Twitter/X o Facebook a partir de un link que pega un usuario, y lo sube al mismo canal de Discord.
+El comando `!dl` descarga un video público de Instagram, TikTok, Twitter/X o Facebook a partir de un link que pega un usuario, y lo sube al mismo canal de Discord. En servidores Premium, si el video pesa más de lo que Discord admite, se publica un enlace temporal que deja de funcionar a las 24 horas.
 
 Purgito no verifica la titularidad de derechos de ese contenido: es responsabilidad de quien usa el comando tener derecho a redistribuirlo. El desarrollador puede desactivar esta función en cualquier momento, sin previo aviso, ante un cambio en los términos de esos sitios o un reclamo de derechos de autor.
 
@@ -58,6 +58,7 @@ Purgito ofrece un plan **premium** por servidor, contratable desde el dashboard 
 ## Qué desbloquea premium
 
 - Límite ampliado de mensajes guardados en memoria (corpus).
+- Archivos más grandes en `dl` y `gif`.
 - Límite ampliado de mensajes de usuario en memoria.
 - Límite ampliado de GIFs guardados.
 
