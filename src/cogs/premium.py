@@ -7,12 +7,9 @@ from discord.ext import commands
 from config import PANEL_URL, PERMANENT_PREMIUM_GUILD_IDS, PURGATORY_GUILD_ID
 from db import apply_premium_webhook_change, list_premium_guilds
 from i18n import DEFAULT_LOCALE, t
+from premium_state import guild_ids as _premium_guild_ids
 
 log = logging.getLogger(__name__)
-
-# Set poblado desde la tabla premium_guilds al cargar el cog; consultado por
-# el resto de cogs en cada feature premium.
-_premium_guild_ids: set[int] = set()
 
 
 def is_premium_guild(guild_id: int | None) -> bool:
@@ -69,8 +66,9 @@ class Premium(commands.Cog):
         self.bot = bot
 
     async def cog_load(self) -> None:
-        global _premium_guild_ids
-        _premium_guild_ids = {g["guild_id"] for g in await list_premium_guilds()}
+        guild_ids = {g["guild_id"] for g in await list_premium_guilds()}
+        _premium_guild_ids.clear()
+        _premium_guild_ids.update(guild_ids)
         log.info("Servidores premium cargados: %s", _premium_guild_ids)
 
 
