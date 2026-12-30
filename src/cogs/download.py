@@ -41,7 +41,7 @@ from urllib.parse import urlparse
 import discord
 import yt_dlp
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 import cobalt
 import executors
@@ -49,8 +49,8 @@ import perf_probes
 import r2
 from config import env_int
 from db import DEFAULT_COMMAND_PREFIX, get_guild_prefix
-from i18n import guild_locale, t
-from sent_by import reply_with_file
+from i18n import context_locale, t
+from sent_by import reply_with_file, sent_by_credit
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +58,8 @@ log = logging.getLogger(__name__)
 # del server): sin esto, un guild boosteado nivel 3 (100MB) podría hacer que
 # el proceso descargue videos larguísimos innecesariamente.
 MAX_DL_VIDEO_BYTES = env_int("MAX_DL_VIDEO_BYTES", 100 * 1024 * 1024)
+# Premium: lo que no cabe en Discord se entrega como enlace temporal de R2.
+MAX_DL_VIDEO_BYTES_PREMIUM = env_int("MAX_DL_VIDEO_BYTES_PREMIUM", 250 * 1024 * 1024)
 
 # Dominios base: el chequeo de host también acepta cualquier subdominio
 # (".instagram.com", "vm.tiktok.com", etc.) -- ver _is_supported_url.
@@ -430,9 +432,68 @@ async def _fetch_direct_media_bytes(
     return await executors.run("ytdlp", "dl.direct_media", _download)
 
 
+def _discord_upload_limit(ctx: commands.Context) -> int:
+    """Lo máximo que Discord acepta como adjunto en esta respuesta."""
+    limits = []
+    if ctx.guild is not None:
+        limits.append(ctx.guild.filesize_limit)
+    if ctx.interaction is not None:
+        # En MDs, grupos e instalaciones personales no hay boosts que mirar.
+        limits.append(getattr(ctx.interaction, "filesize_limit", 0))
+    return max(limits, default=0) or discord.utils.DEFAULT_FILE_SIZE_LIMIT_BYTES
+
+
+def _download_limit(guild_id: int | None, upload_limit: int) -> int:
+    """Hasta cuánto se descarga. Gratis: lo que quepa en Discord. Premium: más,
+    si hay dónde dejar lo que no quepa."""
+    from cogs.premium import is_premium_guild
+
+    free = min(MAX_DL_VIDEO_BYTES, upload_limit)
+    if is_premium_guild(guild_id) and r2.temp_available():
+        return max(free, MAX_DL_VIDEO_BYTES_PREMIUM)
+    return free
+
+
+async def _reply_with_link(ctx: commands.Context, locale: str, path: str) -> None:
+    url = await executors.run("r2", "dl.temp_upload", r2.upload_temp_file_sync, path)
+    if url is None:
+        await ctx.reply(t("download.dl.link_failed", locale))
+        return
+    text = t(
+        "download.dl.link",
+        locale,
+        url=url,
+        hours=r2.TEMP_FILE_TTL_SECONDS // 3600,
+    )
+    kwargs: dict = {}
+    if ctx.interaction is None and ctx.guild is not None:
+        credit = sent_by_credit(locale, ctx.author)
+        text = f"{credit['content']}\n{text}"
+        kwargs["allowed_mentions"] = credit["allowed_mentions"]
+    await ctx.reply(text, **kwargs)
+
+
 class Download(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+
+    async def cog_load(self) -> None:
+        if r2.temp_available():
+            self.expire_temp_files.start()
+
+    async def cog_unload(self) -> None:
+        self.expire_temp_files.cancel()
+
+    @tasks.loop(hours=1)
+    async def expire_temp_files(self) -> None:
+        try:
+            removed = await executors.run(
+                "r2", "dl.temp_expire", r2.delete_expired_temp_files_sync
+            )
+            if removed:
+                log.info("Archivos temporales de dl borrados: %s", removed)
+        except Exception:
+            log.exception("Error borrando archivos temporales de dl")
 
     # hybrid_command (no @commands.command) para que "dl" también exista como
     # /dl -- necesario para usarlo fuera de un servidor. Un bot "normal" ya no
@@ -456,7 +517,7 @@ class Download(commands.Cog):
     @commands.cooldown(1, _DL_COOLDOWN_SECONDS, commands.BucketType.user)
     @commands.max_concurrency(1, per=commands.BucketType.guild, wait=False)
     async def dl(self, ctx: commands.Context, *, url: str | None = None):
-        locale = await guild_locale(ctx.guild.id if ctx.guild else None)
+        locale = await context_locale(ctx)
         match = _URL_RE.search(url or "")
         link = match.group(0) if match else await _reply_target_url(ctx)
         if not link:
@@ -469,9 +530,8 @@ class Download(commands.Cog):
             await ctx.reply(t("download.dl.unsupported_site", locale))
             return
 
-        max_bytes = MAX_DL_VIDEO_BYTES
-        if ctx.guild is not None:
-            max_bytes = min(max_bytes, ctx.guild.filesize_limit)
+        upload_limit = _discord_upload_limit(ctx)
+        max_bytes = _download_limit(ctx.guild.id if ctx.guild else None, upload_limit)
 
         tmp_dir = None
         timings: dict | None = {} if perf_probes.enabled("dl") else None
@@ -517,13 +577,16 @@ class Download(commands.Cog):
             if path and os.path.exists(path):
                 perf_probes.observe_kib("dl.size", os.path.getsize(path))
             with perf_probes.stage("dl.deliver"):
-                await reply_with_file(ctx, locale, discord.File(path))
+                if os.path.getsize(path) > upload_limit:
+                    await _reply_with_link(ctx, locale, path)
+                else:
+                    await reply_with_file(ctx, locale, discord.File(path))
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     @dl.error
     async def dl_error(self, ctx: commands.Context, error: Exception):
-        locale = await guild_locale(ctx.guild.id if ctx.guild else None)
+        locale = await context_locale(ctx)
         if isinstance(error, commands.CommandOnCooldown):
             await ctx.reply(
                 t("general.error.cooldown", locale, seconds=round(error.retry_after))

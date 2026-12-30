@@ -11,6 +11,13 @@ un servidor de Discord, en lenguaje simple, vive en `docs/NOVEDADES.md`
 ## [Unreleased]
 
 ### Added
+- `src/inline_commands.py`: `dl`/`gif` en medio de un mensaje; `PurgitoBot.process_commands` pasa por ahí.
+- Bucket R2 temporal opcional (`R2_TEMP_BUCKET`, `R2_TEMP_PUBLIC_URL`) para archivos de `dl` que superan el límite de Discord en servidores Premium; limpieza cada hora de lo que tenga más de 24 h.
+- `limits.env`: `MAX_DL_VIDEO_BYTES_PREMIUM`, `MAX_GIF_SOURCE_VIDEO_BYTES_PREMIUM`, `MAX_GIF_SOURCE_IMAGE_BYTES_PREMIUM`.
+- `i18n.context_locale`: los slash en MDs, grupos e instalaciones personales usan el idioma del cliente.
+
+### Fixed
+- La web y el bot veían estados Premium distintos: `load_extension` volvía a ejecutar `cogs.premium` y `webapi.py` se quedaba con la copia anterior, así que el panel no reconocía a los servidores Premium tras un reinicio y el webhook de Polar no llegaba al bot hasta reiniciarlo. El conjunto vive ahora en `src/premium_state.py`.
 - `GET /api/server/{id}/learning` (panel «Aprendizaje» de la pestaña Estadísticas): solo agregados —
   total vs `MARKOV_MIN_CORPUS`, desglose por canal con estado, conteos diarios de 14 días separando
   aprendizaje orgánico (≤ 300 s desde la publicación según el snowflake) y carga de historial,

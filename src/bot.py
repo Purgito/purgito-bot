@@ -15,6 +15,7 @@ from discord.ext import commands
 
 import config  # ejecuta load_dotenv() al importarse
 import executors
+import inline_commands
 import perf_probes
 import i18n
 import r2
@@ -69,6 +70,9 @@ intents.members = True
 
 
 class PurgitoBot(commands.Bot):
+    async def process_commands(self, message: discord.Message) -> None:
+        await inline_commands.process_commands(self, message)
+
     async def setup_hook(self) -> None:
         try:
             await init_db()

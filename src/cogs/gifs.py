@@ -33,6 +33,7 @@ from db import (
     update_gif_storage,
 )
 from i18n import guild_locale, t
+import inline_commands
 from tasks import get_task_manager
 from utils import has_admin_permission
 
@@ -792,6 +793,8 @@ class Gifs(commands.Cog):
         if message.author.bot or not message.guild:
             return
         if (message.content or "").strip().startswith("!"):
+            return
+        if await inline_commands.is_inline_command(message):
             return
         if await is_channel_ignored(message.guild.id, message.channel.id):
             return

@@ -1012,6 +1012,15 @@ tiene que volver a subir las imágenes.
 en producción están vacías. `scripts/migrate_r2_buckets.py` queda solo como
 referencia de cómo se hizo.
 
+### Bucket temporal de `dl` (Premium)
+
+Opcional. Sin él, Premium descarga solo hasta el límite de subida de Discord.
+
+1. En Cloudflare R2, crea un bucket propio (p. ej. `purgito-temp`) y dale acceso público con un dominio propio.
+2. Añade el bucket al alcance del token de `R2_ACCESS_KEY_ID`.
+3. Agrega una regla de ciclo de vida que borre los objetos a 1 día. Es el respaldo: el bot ya borra cada hora lo que tenga más de 24 h, pero solo mientras está corriendo.
+4. En `.env`: `R2_TEMP_BUCKET` y `R2_TEMP_PUBLIC_URL`, y reinicia el bot.
+
 ### Deduplicar GIFs casi-duplicados (dedup perceptual)
 
 `scripts/backfill_gif_phashes.py` complementa al de arriba: ese deduplica por

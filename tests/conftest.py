@@ -69,6 +69,8 @@ _R2_ENV_VARS = (
     "R2_GIFS_BUCKET",
     "R2_GIFS_PUBLIC_URL",
     "R2_BACKUP_BUCKET",
+    "R2_TEMP_BUCKET",
+    "R2_TEMP_PUBLIC_URL",
     # Esquema viejo de un solo bucket: lo lee el fallback transitorio de r2.py.
     "R2_BUCKET_NAME",
     "R2_PUBLIC_URL",
