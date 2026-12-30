@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9f8ZK5epjuMsYtXFjPqrgJI0L4QOAUYmJdHtT+RSH/c=' 'sha256-uHnzZdoBeA8QhQo9pAiIG4QTYLZ3o1hEppo4N8A6sio=' 'sha256-QDk1Ciddi8R0EwVMg6fFLCvyVZxpeqTssZzqEuna0f4=' 'sha256-H86goo5RIgsuTTwTbBgyLQ5PmlLz0K1GsTfIWDtZJ80=' 'sha256-ixoTPmVMyorMFiTtUn3riQcN2eeEOcwB8fdhl1vEDW4='; style-src 'self'; font-src 'self'; img-src 'self' https: data:; frame-src https://tenor.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9f8ZK5epjuMsYtXFjPqrgJI0L4QOAUYmJdHtT+RSH/c=' 'sha256-uHnzZdoBeA8QhQo9pAiIG4QTYLZ3o1hEppo4N8A6sio=' 'sha256-YImtif6rMMjTgGXQ1Yg1e3pdt6UCLmpuThsA79lvnjE=' 'sha256-H86goo5RIgsuTTwTbBgyLQ5PmlLz0K1GsTfIWDtZJ80=' 'sha256-ixoTPmVMyorMFiTtUn3riQcN2eeEOcwB8fdhl1vEDW4='; style-src 'self'; font-src 'self'; img-src 'self' https: data:; frame-src https://tenor.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Purgito Guide — How the bot works — Purgito</title>
 <meta name="description" content="Learn how Purgito works, from the learning system and Chat to GIFs, embeds, YouTube, and Premium.">
@@ -846,7 +846,7 @@
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
         <span>Adjustable frequency</span>
       </div>
-      <p class="guia-card-p">Control how often Purgito reacts with a number from 0 to 100 from the panel's <strong>Automatic Reactions</strong> tab.</p>
+      <p class="guia-card-p">Control how often Purgito reacts with a number from 0 to 100 from <strong>Automatic replies → Emoji reactions</strong> in the panel.</p>
     </div>
 
     <div class="guia-card">
@@ -1064,7 +1064,7 @@
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect width="14" height="14" x="1" y="5" rx="2" ry="2"/></svg>
         <span>Link a channel</span>
       </div>
-      <p class="guia-card-p">Enter the YouTube channel's URL or ID in the panel's <strong>YouTube</strong> tab.</p>
+      <p class="guia-card-p">Enter the YouTube channel's URL or ID under <strong>Content alerts → YouTube</strong> in the panel.</p>
     </div>
 
     <div class="guia-card">
@@ -1102,7 +1102,7 @@
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect width="14" height="14" x="1" y="5" rx="2" ry="2"/></svg>
         <span>Link a channel</span>
       </div>
-      <p class="guia-card-p">Enter the Twitch channel name on the <strong>Twitch</strong> tab of the panel.</p>
+      <p class="guia-card-p">Enter the Twitch channel name under <strong>Content alerts → Twitch</strong> in the panel.</p>
     </div>
 
     <div class="guia-card">
@@ -1140,7 +1140,7 @@
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
         <span>Link a feed</span>
       </div>
-      <p class="guia-card-p">Paste the RSS/Atom feed URL on the <strong>RSS</strong> tab of the panel.</p>
+      <p class="guia-card-p">Paste the RSS/Atom feed URL under <strong>Content alerts → RSS</strong> in the panel.</p>
     </div>
 
     <div class="guia-card">
@@ -1295,7 +1295,10 @@
       </div>
       <p class="guia-card-p">Usage metrics, bot memory, and accumulated server activity.</p>
     </div>
+  </div>
 
+  <h3 class="guia-card-group-label">Chat</h3>
+  <div class="guia-grid-4">
     <div class="guia-card">
       <div class="guia-card-title">
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -1306,64 +1309,34 @@
 
     <div class="guia-card">
       <div class="guia-card-title">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h7"/></svg>
+        <span>Channels and Permissions</span>
+      </div>
+      <p class="guia-card-p">Matrix of which channels it reads, replies in, and which are muted.</p>
+    </div>
+
+    <div class="guia-card">
+      <div class="guia-card-title">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+        <span>Phrases and Packs</span>
+      </div>
+      <p class="guia-card-p">Fixed phrases, loose or grouped into packs by channel.</p>
+    </div>
+
+    <div class="guia-card">
+      <div class="guia-card-title">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><line x1="7" y1="3" x2="7" y2="21"/><line x1="17" y1="3" x2="17" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+        <span>GIFs</span>
+      </div>
+      <p class="guia-card-p">Media gallery to browse, add, and organize GIFs.</p>
+    </div>
+
+    <div class="guia-card">
+      <div class="guia-card-title">
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
         <span>Chat Simulator</span>
       </div>
       <p class="guia-card-p">Test live how Purgito would reply with a channel's current settings.</p>
-    </div>
-
-    <div class="guia-card">
-      <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
-        <span>History</span>
-      </div>
-      <p class="guia-card-p">Audit log: who changed what, and when.</p>
-    </div>
-  </div>
-
-  <h3 class="guia-card-group-label">Announcements</h3>
-  <div class="guia-grid-4">
-    <div class="guia-card">
-      <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
-        <span>Welcome</span>
-      </div>
-      <p class="guia-card-p">Automatic message when a new member joins the server.</p>
-    </div>
-
-    <div class="guia-card">
-      <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="11" x2="23" y2="11"/></svg>
-        <span>Goodbye</span>
-      </div>
-      <p class="guia-card-p">Automatic message when a member leaves the server.</p>
-    </div>
-
-    <div class="guia-card">
-      <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-        <span>Boosts</span>
-      </div>
-      <p class="guia-card-p">Automatic thank-you message when someone boosts the server.</p>
-    </div>
-
-    <div class="guia-card">
-      <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-        <span>Announcements</span>
-      </div>
-      <p class="guia-card-p">Scheduled posts by interval, daily fixed time, or weekday.</p>
-    </div>
-  </div>
-
-  <h3 class="guia-card-group-label">Embeds</h3>
-  <div class="guia-grid-4">
-    <div class="guia-card">
-      <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
-        <span>Embeds</span>
-      </div>
-      <p class="guia-card-p">Visual editor for rich messages and buttons, also used by Welcome/Goodbye/Boosts.</p>
     </div>
   </div>
 
@@ -1383,14 +1356,6 @@
         <span>Automatic Reactions</span>
       </div>
       <p class="guia-card-p">Reacts with the server's emojis to messages in chat.</p>
-    </div>
-
-    <div class="guia-card">
-      <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-        <span>Phrases and Packs</span>
-      </div>
-      <p class="guia-card-p">Fixed phrases, loose or grouped into packs by channel.</p>
     </div>
 
     <div class="guia-card">
@@ -1426,14 +1391,46 @@
     </div>
   </div>
 
-  <h3 class="guia-card-group-label">Content</h3>
+  <h3 class="guia-card-group-label">Messages</h3>
   <div class="guia-grid-4">
     <div class="guia-card">
       <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><line x1="7" y1="3" x2="7" y2="21"/><line x1="17" y1="3" x2="17" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
-        <span>GIFs</span>
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+        <span>Welcome</span>
       </div>
-      <p class="guia-card-p">Media gallery to browse, add, and organize GIFs.</p>
+      <p class="guia-card-p">Automatic message when a new member joins the server.</p>
+    </div>
+
+    <div class="guia-card">
+      <div class="guia-card-title">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="11" x2="23" y2="11"/></svg>
+        <span>Goodbye</span>
+      </div>
+      <p class="guia-card-p">Automatic message when a member leaves the server.</p>
+    </div>
+
+    <div class="guia-card">
+      <div class="guia-card-title">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span>Boosts</span>
+      </div>
+      <p class="guia-card-p">Automatic thank-you message when someone boosts the server.</p>
+    </div>
+
+    <div class="guia-card">
+      <div class="guia-card-title">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span>Announcements</span>
+      </div>
+      <p class="guia-card-p">Scheduled posts by interval, daily fixed time, or weekday.</p>
+    </div>
+
+    <div class="guia-card">
+      <div class="guia-card-title">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+        <span>Embeds</span>
+      </div>
+      <p class="guia-card-p">Visual editor for rich messages and buttons, also used by Welcome/Goodbye/Boosts.</p>
     </div>
   </div>
 
@@ -1441,18 +1438,18 @@
   <div class="guia-grid-4">
     <div class="guia-card">
       <div class="guia-card-title">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h7"/></svg>
-        <span>Channels and Permissions</span>
-      </div>
-      <p class="guia-card-p">Matrix of which channels it reads, replies in, and which are muted.</p>
-    </div>
-
-    <div class="guia-card">
-      <div class="guia-card-title">
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span>General</span>
       </div>
       <p class="guia-card-p">Command prefix, quick recent-memory cleanup, and the Manager role.</p>
+    </div>
+
+    <div class="guia-card">
+      <div class="guia-card-title">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
+        <span>History</span>
+      </div>
+      <p class="guia-card-p">Audit log: who changed what, and when.</p>
     </div>
   </div>
 

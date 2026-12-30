@@ -11,6 +11,7 @@ import {
   confirmDelBtn, undoableDelete, helpIcon, accordionGroup,
   trackSave, markSavePending, hasUnsavedWork, onUnsavedWorkChange, clearUnsavedWork,
 } from '/js/core/dom.js';
+import { helpCard } from '/js/ayuda.js';
 import {
   GUILD_ID, setGuildId, clearGuildCaches, currentLocale, formatNumber,
   getDashboardUrl, getPerfilUrl, getLoginUrl, parseGuildId,
@@ -52,10 +53,14 @@ function lazyTab(modulePath, exportName) {
 addStrings({
   es: {
     'dash.cat.principal': 'Principal',
-    'dash.cat.anuncios': 'Anuncios',
-    'dash.cat.plantillas': 'Embeds',
+    'dash.cat.conversacion': 'Chat',
+    'dash.cat.anuncios': 'Mensajes',
     'dash.cat.automatizacion': 'Automatización',
-    'dash.cat.contenido': 'Contenido',
+    'dash.group.eventos': 'Eventos del servidor',
+    'dash.group.respuestas': 'Respuestas automáticas',
+    'dash.group.avisos': 'Avisos de contenido',
+    'dash.tab.triggers': 'Por palabra o patrón',
+    'dash.tab.reacciones': 'Reacciones con emoji',
     'dash.cat.servidor': 'Servidor',
     'dash.mod.inicio.label': 'Inicio',
     'dash.mod.inicio.desc': 'Resumen del servidor, estado de Purgito y accesos rápidos',
@@ -97,10 +102,14 @@ addStrings({
   },
   en: {
     'dash.cat.principal': 'Main',
-    'dash.cat.anuncios': 'Announcements',
-    'dash.cat.plantillas': 'Embeds',
+    'dash.cat.conversacion': 'Chat',
+    'dash.cat.anuncios': 'Messages',
     'dash.cat.automatizacion': 'Automation',
-    'dash.cat.contenido': 'Content',
+    'dash.group.eventos': 'Server events',
+    'dash.group.respuestas': 'Automatic replies',
+    'dash.group.avisos': 'Content alerts',
+    'dash.tab.triggers': 'By word or pattern',
+    'dash.tab.reacciones': 'Emoji reactions',
     'dash.cat.servidor': 'Server',
     'dash.mod.inicio.label': 'Home',
     'dash.mod.inicio.desc': "Server overview, Purgito's status, and quick links",
@@ -149,10 +158,9 @@ addStrings({
 
 export const CATEGORIES = [
   { key: 'principal', label: t('dash.cat.principal'), icon: 'home' },
-  { key: 'anuncios', label: t('dash.cat.anuncios'), icon: 'megaphone' },
-  { key: 'plantillas', label: t('dash.cat.plantillas'), icon: 'layout' },
+  { key: 'conversacion', label: t('dash.cat.conversacion'), icon: 'chat' },
   { key: 'automatizacion', label: t('dash.cat.automatizacion'), icon: 'zap' },
-  { key: 'contenido', label: t('dash.cat.contenido'), icon: 'film' },
+  { key: 'anuncios', label: t('dash.cat.anuncios'), icon: 'megaphone' },
   { key: 'servidor', label: t('dash.cat.servidor'), icon: 'sliders' },
 ];
 
@@ -176,9 +184,11 @@ export const MODULES = [
     keywords: ['estadisticas', 'stats', 'metricas', 'mensajes', 'gifs', 'actividad', 'memoria', 'uso', 'contadores'],
     load: loadStatsModule,
   },
+
+  // Chat
   {
     key: 'chat',
-    cat: 'principal',
+    cat: 'conversacion',
     label: t('dash.mod.chat.label'),
     icon: 'chat',
     desc: t('dash.mod.chat.desc'),
@@ -186,77 +196,47 @@ export const MODULES = [
     load: loadChatTab,
   },
   {
+    key: 'canales',
+    cat: 'conversacion',
+    label: t('dash.mod.canales.label'),
+    icon: 'sliders',
+    desc: t('dash.mod.canales.desc'),
+    keywords: ['canales', 'permisos', 'matriz', 'exentos', 'ignorados', 'silenciados', 'aprender'],
+    load: loadCanalesModule,
+  },
+  {
+    key: 'frases',
+    cat: 'conversacion',
+    label: t('dash.mod.frases.label'),
+    icon: 'sparkle',
+    desc: t('dash.mod.frases.desc'),
+    keywords: ['frases', 'packs', 'especiales', 'personalizadas', 'mensajes'],
+    load: loadFrasesModule,
+  },
+  {
+    key: 'gifs',
+    cat: 'conversacion',
+    label: 'GIFs',
+    icon: 'film',
+    desc: t('dash.mod.gifs.desc'),
+    keywords: ['gifs', 'galeria', 'animaciones', 'tenor', 'giphy', 'entretenimiento'],
+    load: lazyTab('/js/tabs/gifs.js', 'loadGifs'),
+  },
+  {
     key: 'playground',
-    cat: 'principal',
+    cat: 'conversacion',
     label: t('dash.mod.playground.label'),
     icon: 'play',
     desc: t('dash.mod.playground.desc'),
     keywords: ['simulador', 'probar', 'simular', 'markov', 'generacion', 'chat', 'playground', 'respuestas'],
     load: loadPlaygroundModule,
   },
-  {
-    key: 'historial',
-    cat: 'principal',
-    label: t('dash.mod.historial.label'),
-    icon: 'history',
-    desc: t('dash.mod.historial.desc'),
-    keywords: ['auditoria', 'historial', 'logs', 'registro', 'cambios', 'seguridad'],
-    load: lazyTab('/js/tabs/historial.js', 'loadHistorial'),
-  },
-
-  // Anuncios
-  {
-    key: 'welcome',
-    cat: 'anuncios',
-    label: t('dash.mod.welcome.label'),
-    icon: 'logIn',
-    desc: t('dash.mod.welcome.desc'),
-    keywords: ['bienvenidas', 'welcome', 'bienvenida', 'saludo', 'nuevo', 'miembro', 'entradas'],
-    load: lazyTab('/js/tabs/eventos.js', 'loadWelcomeTab'),
-  },
-  {
-    key: 'goodbye',
-    cat: 'anuncios',
-    label: t('dash.mod.goodbye.label'),
-    icon: 'logOut',
-    desc: t('dash.mod.goodbye.desc'),
-    keywords: ['despedidas', 'goodbye', 'despedida', 'salidas', 'abandono'],
-    load: lazyTab('/js/tabs/eventos.js', 'loadGoodbyeTab'),
-  },
-  {
-    key: 'boost',
-    cat: 'anuncios',
-    label: t('dash.mod.boost.label'),
-    icon: 'star',
-    desc: t('dash.mod.boost.desc'),
-    keywords: ['boosts', 'boost', 'mejora', 'agradecimiento', 'servidor', 'nitro'],
-    load: lazyTab('/js/tabs/eventos.js', 'loadBoostTab'),
-  },
-  {
-    key: 'anuncios',
-    cat: 'anuncios',
-    label: t('dash.mod.anuncios.label'),
-    icon: 'megaphone',
-    desc: t('dash.mod.anuncios.desc'),
-    keywords: ['anuncios', 'programados', 'intervalo', 'diario', 'cadencia', 'mensajes', 'publicaciones', 'automatico', 'auto-delete'],
-    load: lazyTab('/js/tabs/anuncios.js', 'loadAnunciosTab'),
-  },
-
-  // Plantillas
-  {
-    key: 'embeds',
-    cat: 'plantillas',
-    label: t('dash.mod.embeds.label'),
-    icon: 'layout',
-    desc: t('dash.mod.embeds.desc'),
-    keywords: ['plantillas', 'embeds', 'templates', 'mensajes', 'editor', 'disenador', 'botones'],
-    load: loadEmbeds,
-  },
 
   // Automatización
   {
     key: 'triggers',
     cat: 'automatizacion',
+    group: 'respuestas',
     label: t('dash.mod.triggers.label'),
     icon: 'zap',
     desc: t('dash.mod.triggers.desc'),
@@ -266,6 +246,7 @@ export const MODULES = [
   {
     key: 'reacciones',
     cat: 'automatizacion',
+    group: 'respuestas',
     label: t('dash.mod.reacciones.label'),
     icon: 'smile',
     desc: t('dash.mod.reacciones.desc'),
@@ -273,17 +254,9 @@ export const MODULES = [
     load: loadReaccionesModule,
   },
   {
-    key: 'frases',
-    cat: 'automatizacion',
-    label: t('dash.mod.frases.label'),
-    icon: 'sparkle',
-    desc: t('dash.mod.frases.desc'),
-    keywords: ['frases', 'packs', 'especiales', 'personalizadas', 'mensajes'],
-    load: loadFrasesModule,
-  },
-  {
     key: 'youtube',
     cat: 'automatizacion',
+    group: 'avisos',
     label: 'YouTube',
     icon: 'youtube',
     desc: t('dash.mod.youtube.desc'),
@@ -293,6 +266,7 @@ export const MODULES = [
   {
     key: 'twitch',
     cat: 'automatizacion',
+    group: 'avisos',
     label: 'Twitch',
     icon: 'twitch',
     desc: t('dash.mod.twitch.desc'),
@@ -302,6 +276,7 @@ export const MODULES = [
   {
     key: 'rss',
     cat: 'automatizacion',
+    group: 'avisos',
     label: 'RSS / Feeds',
     icon: 'rss',
     desc: t('dash.mod.rss.desc'),
@@ -318,27 +293,57 @@ export const MODULES = [
     load: loadUpdatesModule,
   },
 
-  // Contenido
+  // Mensajes
   {
-    key: 'gifs',
-    cat: 'contenido',
-    label: 'GIFs',
-    icon: 'film',
-    desc: t('dash.mod.gifs.desc'),
-    keywords: ['gifs', 'galeria', 'animaciones', 'tenor', 'giphy', 'entretenimiento'],
-    load: lazyTab('/js/tabs/gifs.js', 'loadGifs'),
+    key: 'welcome',
+    cat: 'anuncios',
+    group: 'eventos',
+    label: t('dash.mod.welcome.label'),
+    icon: 'logIn',
+    desc: t('dash.mod.welcome.desc'),
+    keywords: ['bienvenidas', 'welcome', 'bienvenida', 'saludo', 'nuevo', 'miembro', 'entradas'],
+    load: lazyTab('/js/tabs/eventos.js', 'loadWelcomeTab'),
+  },
+  {
+    key: 'goodbye',
+    cat: 'anuncios',
+    group: 'eventos',
+    label: t('dash.mod.goodbye.label'),
+    icon: 'logOut',
+    desc: t('dash.mod.goodbye.desc'),
+    keywords: ['despedidas', 'goodbye', 'despedida', 'salidas', 'abandono'],
+    load: lazyTab('/js/tabs/eventos.js', 'loadGoodbyeTab'),
+  },
+  {
+    key: 'boost',
+    cat: 'anuncios',
+    group: 'eventos',
+    label: t('dash.mod.boost.label'),
+    icon: 'star',
+    desc: t('dash.mod.boost.desc'),
+    keywords: ['boosts', 'boost', 'mejora', 'agradecimiento', 'servidor', 'nitro'],
+    load: lazyTab('/js/tabs/eventos.js', 'loadBoostTab'),
+  },
+  {
+    key: 'anuncios',
+    cat: 'anuncios',
+    label: t('dash.mod.anuncios.label'),
+    icon: 'megaphone',
+    desc: t('dash.mod.anuncios.desc'),
+    keywords: ['anuncios', 'programados', 'intervalo', 'diario', 'cadencia', 'mensajes', 'publicaciones', 'automatico', 'auto-delete'],
+    load: lazyTab('/js/tabs/anuncios.js', 'loadAnunciosTab'),
+  },
+  {
+    key: 'embeds',
+    cat: 'anuncios',
+    label: t('dash.mod.embeds.label'),
+    icon: 'layout',
+    desc: t('dash.mod.embeds.desc'),
+    keywords: ['plantillas', 'embeds', 'templates', 'mensajes', 'editor', 'disenador', 'botones'],
+    load: loadEmbeds,
   },
 
   // Servidor
-  {
-    key: 'canales',
-    cat: 'servidor',
-    label: t('dash.mod.canales.label'),
-    icon: 'sliders',
-    desc: t('dash.mod.canales.desc'),
-    keywords: ['canales', 'permisos', 'matriz', 'exentos', 'ignorados', 'silenciados', 'aprender'],
-    load: loadCanalesModule,
-  },
   {
     key: 'general',
     cat: 'servidor',
@@ -347,6 +352,15 @@ export const MODULES = [
     desc: t('dash.mod.general.desc'),
     keywords: ['prefijo', 'prefix', 'comandos', 'dl', 'instagram', 'purgito', 'amnesia', 'limpieza', 'borrar', 'corpus', '24 horas', 'reset', 'general'],
     load: loadGeneralModule,
+  },
+  {
+    key: 'historial',
+    cat: 'servidor',
+    label: t('dash.mod.historial.label'),
+    icon: 'history',
+    desc: t('dash.mod.historial.desc'),
+    keywords: ['auditoria', 'historial', 'logs', 'registro', 'cambios', 'seguridad'],
+    load: lazyTab('/js/tabs/historial.js', 'loadHistorial'),
   },
 
   // Purgito Premium (Módulo especial)
@@ -362,6 +376,64 @@ export const MODULES = [
     load: lazyTab('/js/tabs/premium.js', 'loadPremium'),
   },
 ];
+
+// Módulos con `group` ocupan una sola entrada en la barra lateral y se
+// muestran como pestañas. Cada uno conserva su clave y su URL.
+export const MODULE_GROUPS = {
+  eventos: { label: t('dash.group.eventos'), icon: 'logIn' },
+  respuestas: { label: t('dash.group.respuestas'), icon: 'zap' },
+  avisos: { label: t('dash.group.avisos'), icon: 'bell' },
+};
+const TAB_LABEL_KEYS = { triggers: 'dash.tab.triggers', reacciones: 'dash.tab.reacciones' };
+const tabLabel = (m) => (TAB_LABEL_KEYS[m.key] ? t(TAB_LABEL_KEYS[m.key]) : m.label);
+
+function sidebarEntries(modules, activeTab) {
+  const entries = [];
+  const seen = new Set();
+  for (const m of modules) {
+    if (!m.group) {
+      entries.push({ ...m, active: m.key === activeTab, alert: _quotaAlerts[m.key] });
+      continue;
+    }
+    if (seen.has(m.group)) continue;
+    seen.add(m.group);
+    const members = modules.filter(x => x.group === m.group);
+    const current = members.find(x => x.key === activeTab);
+    const alerts = members.map(x => _quotaAlerts[x.key]).filter(Boolean).sort((a, b) => b.pct - a.pct);
+    const group = MODULE_GROUPS[m.group];
+    entries.push({
+      key: (current || members[0]).key,
+      label: group.label,
+      icon: group.icon,
+      desc: members.map(tabLabel).join(', '),
+      active: Boolean(current),
+      alert: alerts[0],
+    });
+  }
+  return entries;
+}
+
+// Pestañas del grupo y explicación del módulo, encima de #catContent (que cada
+// loader vacía a gusto).
+function renderModuleHead(mod) {
+  const head = document.getElementById('dashModHead');
+  if (!head) return;
+  head.innerHTML = '';
+  const members = mod.group
+    ? MODULES.filter(m => m.group === mod.group && isModuleAllowed(m.key))
+    : [];
+  if (members.length > 1) {
+    head.append(el('nav', { class: 'mod-tabs', 'aria-label': MODULE_GROUPS[mod.group].label },
+      ...members.map(m => el('a', {
+        class: 'mod-tab' + (m.key === mod.key ? ' active' : ''),
+        href: getDashboardUrl(GUILD_ID, m.key),
+        'aria-current': m.key === mod.key ? 'page' : null,
+        onclick: (ev) => { ev.preventDefault(); activate(m.key, true); },
+      }, icon(m.icon), el('span', {}, tabLabel(m))))));
+  }
+  const help = helpCard(mod.key);
+  if (help) head.append(help);
+}
 
 // Módulos que un Gestor (rol delegado, sin MANAGE_GUILD — ver
 // check_guild_manager_access/guild_api_manager en webapi.py) puede ver.
@@ -515,10 +587,8 @@ function currentTab() {
 
 const CAT_STORAGE_KEY = 'purgito_dash_collapsed_cats';
 
-// Sin preferencia guardada, arrancan todas colapsadas (menos la de la tab
-// activa, forzada abierta por `hasActiveModule` en renderSidebar) — con las
-// 6 categorías y 19 módulos, todo expandido de entrada excede la altura de
-// casi cualquier viewport y fuerza el scroll propio de .dash-sidebar.
+// Sin preferencia guardada arrancan todas abiertas: las opciones se ven sin
+// tener que adivinar en qué categoría están.
 function getCollapsedCategories() {
   try {
     const raw = localStorage.getItem(CAT_STORAGE_KEY);
@@ -526,7 +596,7 @@ function getCollapsedCategories() {
   } catch (e) {
     // localStorage corrupto o inaccesible: cae al default de abajo.
   }
-  return new Set(CATEGORIES.map(c => c.key));
+  return new Set();
 }
 
 function saveCollapsedCategories(set) {
@@ -1064,6 +1134,9 @@ export function renderSidebar(activeTab) {
   updateSidebarLayoutState();
 
   const activeModuleObj = MODULES.find(m => m.key === activeTab) || MODULES[0];
+  const activeLabel = activeModuleObj.group
+    ? MODULE_GROUPS[activeModuleObj.group].label
+    : activeModuleObj.label;
 
   // Botón colapsar / expandir en desktop (rail mode)
   const collapseBtn = el('button', {
@@ -1079,7 +1152,7 @@ export function renderSidebar(activeTab) {
 
   // Selector móvil
   const currentLabelWrap = el('span', { class: 'dash-mobile-nav-current' },
-    el('span', { class: 'dash-mobile-tab-name' }, activeModuleObj.label)
+    el('span', { class: 'dash-mobile-tab-name' }, activeLabel)
   );
 
   const toggleBtn = el('button', {
@@ -1142,13 +1215,13 @@ export function renderSidebar(activeTab) {
 
     const list = el('ul', { class: 'dash-sidebar-list' });
 
-    for (const m of catModules) {
-      const isTabActive = m.key === activeTab;
+    for (const m of sidebarEntries(catModules, activeTab)) {
+      const isTabActive = m.active;
       const item = el('li', {
         class: 'dash-sidebar-item' + (isTabActive ? ' active' : ''),
       });
 
-      const quotaAlert = _quotaAlerts[m.key];
+      const quotaAlert = m.alert;
       const tabLink = el('a', {
         class: 'dash-tab' + (isTabActive ? ' active' : ''),
         'data-key': m.key,
@@ -1362,6 +1435,7 @@ export function activate(key, push) {
   }
 
   const mod = MODULES.find(m => m.key === key) || MODULES[0];
+  renderModuleHead(mod);
   mod.load();
 }
 
@@ -3315,9 +3389,9 @@ addStrings({
     'dash.updates.moduleTitle': 'Canal de Novedades y Actualizaciones',
     'dash.updates.moduleSubtitle': 'Elige el canal donde Purgito publicará avisos de novedades, notas de versiones y anuncios importantes.',
     'dash.triggers.moduleTitle': 'Triggers de canal',
-    'dash.triggers.moduleDesc': 'Si un mensaje recibido coincide con el patrón configurado, Purgito responderá automáticamente sin esperar una mención.',
+    'dash.triggers.moduleDesc': 'Cuando alguien escribe el texto que elijas en un canal, Purgito contesta solo. Ejemplo: si el mensaje es «gg», responde con una frase de tu pack.',
     'dash.reacciones.moduleTitle': 'Reacciones automáticas',
-    'dash.reacciones.moduleDesc': 'Configura la probabilidad y la colección de emojis con los que Purgito puede reaccionar a los mensajes del chat.',
+    'dash.reacciones.moduleDesc': 'Purgito pone un emoji de tu colección en algunos mensajes, al azar. Ejemplo: con probabilidad 10, en cerca de 1 de cada 10.',
     'dash.reacciones.probLabel': 'Probabilidad de reaccionar con un emoji',
     'dash.reacciones.emojiCollectionLabel': 'Colección de emojis',
     'dash.prefijo.moduleTitle': 'Prefijo de comandos',
@@ -3346,9 +3420,9 @@ addStrings({
     'dash.updates.moduleTitle': 'Updates Channel',
     'dash.updates.moduleSubtitle': 'Choose the channel where Purgito will post update notices, release notes, and important announcements.',
     'dash.triggers.moduleTitle': 'Channel Triggers',
-    'dash.triggers.moduleDesc': "If an incoming message matches the configured pattern, Purgito will reply automatically without waiting for a mention.",
+    'dash.triggers.moduleDesc': "When someone types the text you choose in a channel, Purgito answers on its own. Example: if the message is “gg”, it replies with a phrase from your pack.",
     'dash.reacciones.moduleTitle': 'Automatic Reactions',
-    'dash.reacciones.moduleDesc': "Set the probability and the collection of emojis Purgito can use to react to chat messages.",
+    'dash.reacciones.moduleDesc': "Purgito adds an emoji from your collection to some messages at random. Example: at probability 10, about 1 in 10.",
     'dash.reacciones.probLabel': 'Probability of reacting with an emoji',
     'dash.reacciones.emojiCollectionLabel': 'Emoji collection',
     'dash.prefijo.moduleTitle': 'Command prefix',

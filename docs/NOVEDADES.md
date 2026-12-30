@@ -39,6 +39,8 @@ vive en el [repositorio en GitHub](https://github.com/Purgito/purgito-bot).
 - `/dl` ahora existe también como comando de barra, instalable en tu cuenta de Discord: se puede usar en un mensaje directo con Purgito o en un grupo de DM, sin estar en un servidor. `/gif` también es comando de barra ahora, pero se queda solo en servidores, con la opción de subir directamente un video o imagen además del link.
 
 ### Mejorado
+- Panel más ordenado: las opciones se agrupan en Chat, Automatización, Mensajes y Servidor. YouTube, Twitch y RSS comparten **Avisos de contenido**; los triggers y las reacciones, **Respuestas automáticas**; y Bienvenidas, Despedidas y Boosts, **Eventos del servidor**.
+- Cada sección del panel explica cómo funciona, con reglas concretas y un ejemplo animado.
 - Los mensajes aprendidos y el estilo de cada persona se conservan ahora como máximo 30 días (antes, 180). Lo que ya pasaba de ese plazo se eliminó. Los GIF y el resto de los plazos no cambian.
 - Se retiran los memes (`/momo`, `/meme`, los memes automáticos y la reacción 🎯) y la integración con Groq: Purgito ya no envía mensajes ni imágenes de tu servidor a ningún servicio de IA externo. Los límites y beneficios de Premium que dependían de los memes también se quitan.
 - Privacidad: las copias de seguridad de Purgito ahora van cifradas y se eliminan solas; el límite es que ninguna supere los 14 días. Si algún día hubiera que restaurar una copia, las eliminaciones ya pedidas se vuelven a aplicar antes de arrancar. Todo el detalle está en la política de privacidad.
